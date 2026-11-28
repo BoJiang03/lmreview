@@ -189,18 +189,67 @@ def drop_repeats(main: list[dict], rulecheck: list[dict], confirm: bool = True) 
         return list(rulecheck), 0.0
     drop, cost = {k for k, _ in cand}, 0.0
     if confirm:
-        brief = lambda f: f"{f.get('title', '')}: {f.get('body', '')}"  # noqa: E731
-        pairs = "\n\n".join(
-            f"Pair {n}:\n" + "\n".join(f"A: {brief(g)}" for g in by_key[(f.get('rule'), _primary_path(f))])
-            + f"\nB: {brief(f)}" for n, (_, f) in enumerate(cand, 1))
-        r = llm.run(SAME_PROMPT.format(pairs=pairs), "low", model=str(get("review", "dedupe_model")))
-        cost = r.get("cost") or 0.0
-        try:
-            same = {int(x["pair"]) for x in llm.extract_json(r.get("text") or "") if x.get("same") is True}
-            drop = {k for n, (k, _) in enumerate(cand, 1) if n in same}
-        except (ValueError, TypeError, KeyError):
-            drop = set()
+        same, cost = _same_pairs([(by_key[(f.get("rule"), _primary_path(f))], f) for _, f in cand], SAME_PROMPT)
+        drop = {k for n, (k, _) in enumerate(cand) if n in same}
     return [f for k, f in enumerate(rulecheck) if k not in drop], cost
+
+
+def _same_pairs(pairs: list[tuple[list[dict], dict]], prompt: str) -> tuple[set[int], float]:
+    """Which candidate B repeats one of its A findings: one small tool-less call ([review] dedupe_model, low
+    effort) on `prompt` (with a {pairs} slot).
+
+    Args:
+        pairs: (the A findings, the B finding) per candidate.
+        prompt: SAME_PROMPT or SAME_PLAIN_PROMPT.
+
+    Returns:
+        (indexes into `pairs` judged repeats; empty when the call fails or is unparsable, the call's cost).
+    """
+    brief = lambda f: f"{f.get('title', '')}: {f.get('body', '')}"  # noqa: E731
+    text = "\n\n".join(f"Pair {n}:\n" + "\n".join(f"A: {brief(g)}" for g in a) + f"\nB: {brief(b)}"
+                        for n, (a, b) in enumerate(pairs, 1))
+    r = llm.run(prompt.format(pairs=text), "low", model=str(get("review", "dedupe_model")))
+    try:
+        same = {int(x["pair"]) - 1 for x in llm.extract_json(r.get("text") or "") if x.get("same") is True}
+    except (ValueError, TypeError, KeyError):
+        same = set()
+    return same, r.get("cost") or 0.0
+
+
+SAME_PLAIN_PROMPT = """Below are pairs of code review findings on the same file, from two independent reviews of
+the same change. For each pair, answer whether B raises the same problem as A (so B can be dropped as a
+repeat), or a different problem. Answer with one ```json block:
+[{{"pair": <n>, "same": true | false}}, ...]
+
+{pairs}"""
+
+RISK_LINE = re.compile(r"^\s*RISK:\s*(\d{1,3})\b", re.M)
+
+
+def self_risk(text: str) -> int | None:
+    """The main review's `RISK: <0-100>` line (its estimate that a maintainer raises a major or blocker
+    problem), or None when the output has none (prompts before 2026-11-28)."""
+    m = RISK_LINE.findall(text or "")
+    return min(int(m[-1]), 100) if m else None
+
+
+def new_findings(first: list[dict], second: list[dict]) -> tuple[list[dict], float]:
+    """The second main review's findings without those the first already raised. Candidates: same primary
+    file as a first finding (or both without a location); a dedupe call keeps those that raise a different
+    problem; on failure every candidate is kept.
+
+    Returns:
+        (the second review's findings kept, the call's cost).
+    """
+    by_path: dict = {}
+    for f in first:
+        by_path.setdefault(_primary_path(f), []).append(f)
+    cand = [(k, f) for k, f in enumerate(second) if _primary_path(f) in by_path]
+    if not cand:
+        return list(second), 0.0
+    same, cost = _same_pairs([(by_path[_primary_path(f)], f) for _, f in cand], SAME_PLAIN_PROMPT)
+    drop = {k for n, (k, _) in enumerate(cand) if n in same}
+    return [f for k, f in enumerate(second) if k not in drop], cost
 
 
 def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
@@ -282,7 +331,24 @@ def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
         if r["findings"] is not None:
             r["findings"] = [{**f, "support": 1} for f in r["findings"]]
         return {**r, **meta}
-    e = ensemble(once, n, side_by_side, ok=lambda x: x["findings"] is not None,
+    second_at = int(prompt_params(version).get("second_review_risk") or 0)
+
+    def main_review() -> dict:
+        """One main review; when its self-reported risk reaches [review] second_review_risk, a second
+        independent one after it (it reads the first's prompt from the cache), whose new findings are added."""
+        r = once()
+        r["risk"] = self_risk(r["raw"])
+        if not second_at or r["risk"] is None or r["risk"] < second_at or r["findings"] is None:
+            return r
+        r2 = once()
+        kept, dcost = new_findings(r["findings"], r2["findings"]) if r2["findings"] is not None else ([], 0.0)
+        second = {k: r2[k] for k in ("findings", "error", "raw", "cost", "turns", "usage", "model") if k in r2}
+        return {**r, "findings": r["findings"] + [{**f, "id": f"s{f.get('id') or k}"} for k, f in enumerate(kept, 1)],
+                "cost": r["cost"] + r2["cost"] + dcost, "turns": r["turns"] + r2["turns"],
+                "denials": r["denials"] + r2["denials"], "usage": llm.add_usage(r["usage"], r2["usage"]),
+                "second": {**second, "risk": self_risk(r2["raw"]), "kept": len(kept), "dedupe_cost": dcost}}
+
+    e = ensemble(main_review, n, side_by_side, ok=lambda x: x["findings"] is not None,
                  extra=[rulecheck] if rc else [])
     if n == 1 and not rc:
         return {**e.result, **meta}
@@ -295,7 +361,8 @@ def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
     keep = {"parallel": n, "merged": e.merged, "merge_cost": merge_cost, "usage": usage,
             "merge_error": None if e.merged or not e.merge else e.merge["error"],
             # raw kept per run so scripts/reparse_invalid.py can recover any of them
-            "runs": [{k: x[k] for k in ("findings", "error", "raw", "cost", "turns", "kind", "verdicts", "usage", "stage", "model") if k in x}
+            "runs": [{k: x[k] for k in ("findings", "error", "raw", "cost", "turns", "kind", "verdicts", "usage", "stage",
+                                         "model", "risk", "second") if k in x}
                      for x in e.runs]}
     return {**out, "cost": sum(x["cost"] for x in e.runs) + merge_cost, **keep, **meta}
 

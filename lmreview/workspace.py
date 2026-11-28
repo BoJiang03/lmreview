@@ -6,8 +6,9 @@
   PR_HISTORY.md       review discussion (replay: strictly before t0; live review: everything so far)
   _context/vllm/      only if the prompt declares `context: vllm`: the `vllm/` package of vLLM main
                       as of t0 (LMCache CI runs vLLM nightly), described in _context/README.md
-  _context/dev_since_base.md  only if the prompt declares `context: dev`: commits that landed on the base
-                      branch after the PR forked (up to t0) and touch the PR's files, with their diff
+  _context/dev_since_base.md  only if the prompt declares `context: dev` and such commits exist: commits
+                      that landed on the base branch after the PR forked (up to t0) and touch the
+                      PR's files, with their diff (see add_dev)
 """
 
 from __future__ import annotations
@@ -93,13 +94,17 @@ DEV_DIFF_CAP = 150_000  # chars of diff kept in dev_since_base.md
 
 def add_dev(cfg: Config, wt: pathlib.Path, base: str, tip: str, commit: str) -> None:
     """Write wt/_context/dev_since_base.md: what landed on the base branch after the PR forked
-    (base..tip) in the files the PR touches. Lets the reviewer see code to reuse or conflicts."""
+    (base..tip) in the files the PR touches. Lets the reviewer see code to reuse or conflicts.
+    No file when no such commit exists, so the reviewer reads it only when it matters (since 2026-11-28;
+    before, the file said "None of them touch the files this PR changes")."""
     files = [f for f in git(cfg.repo, "diff", "--name-only", base, commit).split("\n") if f]
     ctx = wt / "_context"
     ctx.mkdir(exist_ok=True)
     n_all = int(git(cfg.repo, "rev-list", "--count", f"{base}..{tip}").strip() or 0)
     log = git(cfg.repo, "log", "--format=- %h %as %s", f"{base}..{tip}", "--", *files).strip() if files else ""
-    diff = git(cfg.repo, "diff", "-M", base, tip, "--", *files) if log else ""
+    if not log:
+        return
+    diff = git(cfg.repo, "diff", "-M", base, tip, "--", *files)
     if len(diff) > DEV_DIFF_CAP:
         diff = diff[:DEV_DIFF_CAP] + "\n... (truncated)\n"
     (ctx / "dev_since_base.md").write_text(
@@ -107,8 +112,7 @@ def add_dev(cfg: Config, wt: pathlib.Path, base: str, tip: str, commit: str) -> 
         f"merge-base ({base[:12]}) and its tip at review time ({tip[:12]}). Those touching the files this PR\n"
         "changes are below, then their combined diff on those files. The PR does not include these changes\n"
         "yet; it will have to rebase onto them.\n\n"
-        + (f"## Commits\n\n{log}\n\n## Diff on the PR's files\n\n```diff\n{diff}```\n" if log
-           else "None of them touch the files this PR changes.\n"))
+        + f"## Commits\n\n{log}\n\n## Diff on the PR's files\n\n```diff\n{diff}```\n")
 
 
 @contextlib.contextmanager

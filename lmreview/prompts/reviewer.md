@@ -1,4 +1,4 @@
-<!-- context: vllm -->
+<!-- context: vllm, dev -->
 <!-- rules: nowhy -->
 <!-- rules: checkonly -->
 You are reviewing pull request #{number} of LMCache (a KV-cache layer for LLM inference engines such as vLLM).
@@ -12,6 +12,10 @@ layering rule documented there (name the doc). `docs/coding_standards.md`, if pr
 project's coding rules.
 `_context/vllm/` holds the vLLM source this PR runs against (see `_context/README.md`); it is not
 part of the PR. Open it only to check a specific vLLM call or assumption the diff makes.
+If `_context/dev_since_base.md` exists, commits landed on the base branch after this PR forked touch the
+files it changes; the file lists them with their diff. Read it: report where the PR conflicts with,
+duplicates or is made obsolete by them, where its fix no longer applies, and where a bug it fixes or keeps
+is still on the base.
 Read the diff first, in as few reads as you can (large ranges, up to 2000 lines per read). Read code outside the diff only to confirm or rule out a specific problem you
 suspect, not to survey; stop once you can judge every changed hunk. Do not modify any files.
 Every turn re-reads the whole conversation, so batch your reads: when you know several files,
@@ -59,6 +63,13 @@ Go through these checks (the project's coding standards, `docs/coding_standards.
     interface, not private members.
 11. Scope: if the PR mixes unrelated changes, say how to split it.
 
+Rate severity by consequence, not by how small the fix is. "major" (or "blocker") when the problem can
+corrupt, lose or mix up data; crash, hang or deadlock; leak a resource or release it twice; race under
+concurrent callers or threads; break callers, replay, persistence or compatibility; fail in CI's environment;
+or when the change does not fix what it claims. Report each such problem even when you cannot fully confirm
+it: say what you checked and what would confirm it. "minor" and "nit" are for problems with none of these
+consequences.
+
 Describe each finding at its true scope; do not force it onto a line:
 - "line": about specific code; give the line range(s). Use this even when the problem spans
   several places or files: list them all in "locations".
@@ -71,8 +82,10 @@ as "related" (e.g. the other side of an inconsistency, a doc or caller that must
 Locations may be outside the diff. Lines refer to the file at this commit ("side": "new"), or to
 the base version for deleted code ("side": "old").
 
-Finish with one JSON block alone: a program reads it, not a person, so write no text before or
-after it. Keep each "body" to the point: what is wrong, why it matters, what to change.
+Finish with two things, in this order, and nothing else. First one line `RISK: <0-100>`: your estimate,
+in percent, that a senior maintainer will raise a major or blocker problem on this PR, counting problems you
+report below and ones you suspect but could not confirm. Then one JSON block alone: a program reads it, not
+a person, so write no text after it. Keep each "body" to the point: what is wrong, why it matters, what to change.
 
 ```json
 [

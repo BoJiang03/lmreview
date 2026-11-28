@@ -15,7 +15,7 @@ def test_main_keeps_rules_without_rule_check():
 def test_directives_not_sent():
     text, ctx = prompt_template(prompt_id())
     assert "<!--" not in text.split("\n", 1)[0]
-    assert ctx == ("vllm",)
+    assert ctx == ("vllm", "dev")
 
 
 if __name__ == "__main__":

@@ -13,6 +13,11 @@ effort = "medium"    # low | medium | high | xhigh | max. medium since 2026-11-2
 # "when" lines (rulepick.md), and only those are checked in full.
 rulecheck_stage_words = 6000
 dedupe_model = "claude-sonnet-5-5"  # -rc side by side: checks which rule-check findings repeat the main review
+# The main review ends with "RISK: <0-100>" (how likely a maintainer raises a major problem). At or above this
+# value a second, independent main review runs and its new findings are added (deduped by dedupe_model).
+# test3 (2026-11-28): the self-reported risk has AUC 0.75 for "has a human major+ point"; >= 50 picks ~44% of
+# PRs; two runs unioned catch ~+8-12 pp major+. 0 turns it off. Part of the prompt id.
+second_review_risk = 50
 rulecheck_effort = "medium"  # back from low (2026-11-26): low was never checked on learning. The tool-less rule check (2026-11-24 pilot: same verdicts as high on 14 samples, all
                              # new rules still fire on their source PRs, ~18% cheaper)
 
