@@ -58,6 +58,31 @@ def test_new_findings_keeps_other_files_without_a_call():
     assert [f["id"] for f in kept] == ["g1"] and cost == 0.0
 
 
+def test_second_review_failure_keeps_the_first():
+    calls: list = []
+    ok = fake_llm(80, calls)
+
+    def run(prompt, effort, **kw):
+        if len(calls) >= 1:
+            raise RuntimeError("claude -p error: limit")
+        return ok(prompt, effort, **kw)
+    old = rv.llm.run
+    rv.llm.run = run
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            (pathlib.Path(d) / "PR.diff").write_text("")
+            out = rv.run_reviewer(pathlib.Path(d), {"number": 1, "title": "t", "body": "b"}, f"{prompt_id()}@medium")
+    finally:
+        rv.llm.run = old
+    assert [f["id"] for f in out["findings"]] == ["f1"] and "RuntimeError" in out["second"]["error"]
+
+
+def test_rules_go_before_the_output_instructions():
+    p = rv.prompt_template(prompt_id())[0]
+    out = rv.insert_rules(p, "\nRULES\n")
+    assert out.index("RULES") < out.index("Finish with") < out.index("```json")
+
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):

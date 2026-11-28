@@ -252,6 +252,13 @@ def new_findings(first: list[dict], second: list[dict]) -> tuple[list[dict], flo
     return [f for k, f in enumerate(second) if k not in drop], cost
 
 
+def insert_rules(prompt: str, sec: str) -> str:
+    """`prompt` with the rules section `sec` placed before its closing output instructions (the paragraph
+    starting "Finish with"), or appended when the prompt has none."""
+    i = prompt.find("\nFinish with ")
+    return prompt[:i] + sec + prompt[i:] if i >= 0 else prompt + sec
+
+
 def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
                  only: set[str] | None = None) -> dict:
     """Run `reviewer` (see parse_reviewer) in workspace `wt` for PR `raw`.
@@ -280,8 +287,7 @@ def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
         use = [r for r in use if r["id"] in only]
     if rules and rules_in_main(version, reviewer):
         sec = rules_section(load_rules(rules), changed_paths(wt), rule_why(version))
-        prompt = prompt.replace("\nFinish with one JSON block", sec + "\nFinish with one JSON block", 1) \
-            if "\nFinish with one JSON block" in prompt else prompt + sec
+        prompt = insert_rules(prompt, sec)
     meta = {"schema_version": SCHEMA_VERSION, "effort": effort, "version": version, "rules": rules,
             "reviewer": reviewer}
     n, rc, ro = 1, rulecheck_of(reviewer) and bool(use), ruleonly_of(reviewer)
@@ -340,8 +346,11 @@ def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
         r["risk"] = self_risk(r["raw"])
         if not second_at or r["risk"] is None or r["risk"] < second_at or r["findings"] is None:
             return r
-        r2 = once()
-        kept, dcost = new_findings(r["findings"], r2["findings"]) if r2["findings"] is not None else ([], 0.0)
+        try:
+            r2 = once()
+            kept, dcost = new_findings(r["findings"], r2["findings"]) if r2["findings"] is not None else ([], 0.0)
+        except Exception as e:  # noqa: BLE001  the first review is paid for and usable: keep it
+            return {**r, "second": {"error": f"{type(e).__name__}: {e}"}}
         second = {k: r2[k] for k in ("findings", "error", "raw", "cost", "turns", "usage", "model") if k in r2}
         return {**r, "findings": r["findings"] + [{**f, "id": f"s{f.get('id') or k}"} for k, f in enumerate(kept, 1)],
                 "cost": r["cost"] + r2["cost"] + dcost, "turns": r["turns"] + r2["turns"],
