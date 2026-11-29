@@ -49,7 +49,7 @@ lmreview review https://github.com/OWNER/NAME/pull/123   # review the PR's curre
 lmreview review 123 --repo OWNER/NAME                     # the same
 lmreview review 5876 --commit 1a2b3c4                     # this checkout's repository, a specific commit
 lmreview review 5876 --format json > r.json
-lmreview review 5876 --deep 5                             # deep review: 5 main reviews merged (~$3)
+lmreview review 5876 --deep 5                             # deep review: up to 5 main reviews, merged
 ```
 
 - A review takes 5–15 minutes and costs about $0.70 of Claude usage (median; p90 $1.50), more for large PRs.
@@ -63,10 +63,11 @@ lmreview review 5876 --deep 5                             # deep review: 5 main 
   - the PR's discussion so far;
   - extra context a prompt declares (the LMCache prompts: the vLLM source the PR runs against).
 - **What it cannot do:** run shell commands, access the network, or read anything outside that snapshot (see `docs/agent_context.md`).
-- **Deep review** (`--deep N`, for large or risky PRs): N independent main reviews run in parallel and are
-  merged; each of their findings says how many of the N raised it ("found by 3/5 reviews"), so the ones most
-  reviews agree on come first. The rule check runs once. A single review misses a part of the serious problems
-  by chance, more reviews catch more of them; cost and findings grow about N times the main review's.
+- **Deep review** (`--deep N`, for large or risky PRs): independent main reviews, merged. Two run at once with
+  the rule check, then one more at a time while the last one found a blocker/major problem no earlier one did,
+  up to N. One small call groups the findings that raise the same problem (across files too) without rewriting
+  them; each shows how many reviews raised it ("found by 3/4 reviews"). On test3, 1 / 3 / 5 reviews found about
+  60 / 70 / 74% of the human blocker/major points; each review costs about $0.4.
 - `--reviewer` selects a reviewer version. The default is the version that has been validated; you normally don't set it.
 
 ### Treat it as a first round

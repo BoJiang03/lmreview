@@ -71,8 +71,9 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--format", default="md", choices=["md", "json"])
     r.add_argument("--reviewer", default=DEFAULT_REVIEWER)
     r.add_argument("--out", help="also write the review to OUT.json and OUT.md")
-    r.add_argument("--deep", type=int, default=1, metavar="N", help="deep review: N independent main reviews in "
-                   "parallel, merged; each finding says how many raised it (about N times the main review's cost)")
+    r.add_argument("--deep", type=int, default=1, metavar="N", help="deep review: up to N independent main reviews "
+                   "(2 at once, then one more while the last added a new blocker/major), merged; each finding says how "
+                   "many raised it")
 
     w = sub.add_parser("watch", help="follow GitHub repositories with the gh login: review open PRs when their head "
                                      "changes, learn from human reviews once they settle (paid; see lmreview/watch.py)")

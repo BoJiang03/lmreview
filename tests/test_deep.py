@@ -1,4 +1,4 @@
-"""Deep review: several independent main reviews merged, each finding counting the reviews that raised it."""
+"""Deep review: independent main reviews merged by a grouping call, run until one adds no new major+."""
 import json
 import pathlib
 import tempfile
@@ -8,81 +8,100 @@ from lmreview import watch
 from lmreview.state import prompt_id
 
 
-def F(i: str, path: str, sev: str = "major", rule: str | None = None) -> dict:
-    """A minimal finding on `path`."""
-    return {"id": i, "severity": sev, "scope": "line", "title": i, "body": "b",
-            "locations": [{"path": path, "start": 1, "end": 1, "side": "new", "role": "primary"}],
-            **({"rule": rule} if rule else {})}
+def F(i: str, path: str, sev: str = "major", body: str = "b") -> dict:
+    """A minimal finding on `path`.
+
+    Returns:
+        the finding dict.
+    """
+    return {"id": i, "severity": sev, "scope": "line", "title": i, "body": body,
+            "locations": [{"path": path, "start": 1, "end": 1, "side": "new", "role": "primary"}]}
 
 
-def fake_same_as(answers: list[list[dict]]) -> list:
-    """Replace llm.run by a dedupe call that answers `answers` in turn; returns the prompts it got."""
-    seen: list = []
+def reply(body: object) -> dict:
+    """An llm.run result whose text is `body` as a JSON block.
 
-    def run(prompt: str, effort: str, **kw: object) -> dict:
-        seen.append(prompt)
-        return {"text": f"```json\n{json.dumps(answers[len(seen) - 1])}\n```", "cost": 0.01}
-    rv.llm.run = run
-    return seen
+    Returns:
+        the result dict.
+    """
+    return {"text": f"```json\n{json.dumps(body)}\n```", "cost": 0.01, "turns": 1, "denials": [], "usage": {},
+            "model": "m"}
 
 
-def test_merge_counts_support() -> None:
-    """A repeat adds to the kept finding's support; a new problem or another file's finding is kept."""
+def test_grouping_merges_across_files() -> None:
+    """Groups may span files; the kept finding is the most severe; support counts reviews, not findings."""
     old = rv.llm.run
+    rv.llm.run = lambda *a, **kw: reply({"groups": [["1.a", "2.a2", "2.c"], ["2.b"]]})
     try:
-        seen = fake_same_as([[{"item": 1, "same_as": 1}, {"item": 2, "same_as": None}],
-                             [{"item": 1, "same_as": 1}]])
-        merged, cost = rv.merge_reviews([[F("a", "x.py")],
-                                         [F("a2", "x.py"), F("b", "x.py"), F("c", "y.py")],
-                                         [F("a3", "x.py")]])
+        merged, cost = rv.merge_reviews([[F("a", "x.py", "minor")], [F("a2", "y.py"), F("b", "x.py"), F("c", "z.py")]])
     finally:
         rv.llm.run = old
-    assert [(f["id"], f["support"]) for f in merged] == [("a", 3), ("b", 1), ("c", 1)]
-    assert len(seen) == 2 and "y.py" not in seen[0] and round(cost, 2) == 0.02  # other files never asked
+    assert [(f["id"], f["severity"], f["support"], f["sources"]) for f in merged] == [
+        ("a2", "major", 2, ["1.a", "2.a2", "2.c"]), ("b", "major", 1, ["2.b"])]
+    assert cost == 0.01
 
 
-def test_failed_dedupe_keeps_everything() -> None:
-    """When the dedupe call fails, every finding of that review is kept (a repeat beats a loss)."""
+def test_failed_or_partial_grouping_keeps_everything() -> None:
+    """A failed call merges nothing; ids the call leaves out or invents are handled."""
     old = rv.llm.run
 
     def boom(*a: object, **kw: object) -> dict:
         raise RuntimeError("down")
-    rv.llm.run = boom
     try:
+        rv.llm.run = boom
         merged, _ = rv.merge_reviews([[F("a", "x.py")], [F("a2", "x.py")]])
+        assert [f["support"] for f in merged] == [1, 1]
+        rv.llm.run = lambda *a, **kw: reply({"groups": [["1.a", "9.zz"]]})
+        merged, _ = rv.merge_reviews([[F("a", "x.py")], [F("a2", "x.py")]])
+        assert [f["sources"] for f in merged] == [["1.a"], ["2.a2"]]
     finally:
         rv.llm.run = old
-    assert [(f["id"], f["support"]) for f in merged] == [("a", 1), ("a2", 1)]
 
 
-def test_deep_run_reviewer() -> None:
-    """N main reviews and one rule check: main findings merged with support, the result says "deep"."""
-    pid = prompt_id()
-    calls = {"main": 0, "dedupe": 0}
+def run_deep(groups_of: object, most: int) -> tuple[dict, dict]:
+    """run_reviewer with a fake model: review k finds "m" (shared) and "u<k>" (its own, major); the grouping
+    call answers groups_of(ids).
+
+    Returns:
+        (the review, call counts).
+    """
+    calls = {"main": 0, "group": 0}
 
     def run(prompt: str, effort: str, **kw: object) -> dict:
-        if kw.get("system"):  # rule check
-            body: object = {"applies": [], "findings": []}
-        elif prompt.startswith("Below, each numbered item"):
-            calls["dedupe"] += 1
-            body = [{"item": 1, "same_as": 1}]
-        else:
-            calls["main"] += 1
-            body = [F(f"m{calls['main']}", "x.py")]
-        return {"text": f"```json\n{json.dumps(body)}\n```", "cost": 0.1, "turns": 1, "denials": [], "usage": {},
-                "model": "m"}
+        if kw.get("system"):
+            return reply({"applies": [], "findings": []})
+        if prompt.startswith("Below are the findings of"):
+            calls["group"] += 1
+            ids = [line[1:line.index("]")] for line in prompt.splitlines() if line.startswith("[")]
+            return reply({"groups": groups_of(ids)})
+        calls["main"] += 1
+        return reply([F("m", "x.py"), F(f"u{calls['main']}", "y.py")])
     old, old_rules = rv.llm.run, rv.load_rules
     rv.llm.run, rv.load_rules = run, lambda name: [{"id": "a1", "kind": "principle", "when": "w", "expect": "e"}]
     try:
         with tempfile.TemporaryDirectory() as d:
             (pathlib.Path(d) / "PR.diff").write_text("diff --git a/x.py b/x.py\n")
             out = rv.run_reviewer(pathlib.Path(d), {"number": 1, "title": "t", "body": "b"},
-                                  f"{pid}+v0043@medium-rc", deep=3)
+                                  f"{prompt_id()}+v0043@medium-rc", deep=most)
     finally:
         rv.llm.run, rv.load_rules = old, old_rules
-    assert calls == {"main": 3, "dedupe": 2}, calls
-    assert out["deep"] == 3 and [f["support"] for f in out["findings"]] == [3]
-    assert "found by 3/3 reviews" in rv.to_markdown({**out, "pr": 1, "title": "t", "commit": "c" * 40, "base": "d" * 40})
+    return out, calls
+
+
+def test_deep_stops_when_a_review_adds_no_major() -> None:
+    """Every review's own finding is the same problem: the second review adds nothing new, so two run."""
+    out, calls = run_deep(lambda ids: [[i for i in ids if ".m" in i], [i for i in ids if ".u" in i]], 5)
+    assert calls == {"main": 2, "group": 1} and out["deep"] == 2 and out["deep_max"] == 5
+    assert sorted(f["support"] for f in out["findings"]) == [2, 2]
+    md = rv.to_markdown({**out, "pr": 1, "title": "t", "commit": "c" * 40, "base": "d" * 40})
+    assert "found by 2/2 reviews" in md and "up to 5" in md
+
+
+def test_deep_goes_on_while_reviews_add_majors() -> None:
+    """Every review adds a problem of its own: it runs to the cap."""
+    out, calls = run_deep(lambda ids: [[i for i in ids if ".m" in i]] + [[i] for i in ids if ".u" in i], 4)
+    assert calls["main"] == 4 and out["deep"] == 4
+    assert sorted(f["support"] for f in out["findings"]) == [1, 1, 1, 1, 4]
 
 
 def test_watch_label_asks_for_a_deep_review() -> None:
