@@ -1,0 +1,63 @@
+import json
+import pathlib
+import tempfile
+
+import lmreview.reviewer as rv
+from lmreview.state import prompt_id
+
+RULES = [{"id": "a1", "kind": "principle", "when": "w1", "expect": "e1"},
+         {"id": "b2", "kind": "knowledge", "when": "w2", "expect": "e2", "paths": ["docs/*"]},
+         {"id": "c3", "kind": "principle", "when": "w3", "expect": "e3", "status": "retired"}]
+
+
+def F(i: str, sev: str, rule: str | None = None) -> dict:
+    return {"id": i, "severity": sev, "scope": "pr", "title": i, "body": "b", "locations": [],
+            **({"rule": rule} if rule else {})}
+
+
+def test_book_system_is_the_same_for_every_pr():
+    s = rv.book_system(RULES, False)
+    assert "[a1]" in s and "[b2]" in s and "[c3]" not in s  # path-scoped rules too; retired ones never
+    assert s == rv.book_system(list(RULES), False)
+
+
+def test_applies_list_becomes_a_verdict_per_checked_rule():
+    text = '```json\n{"applies": [{"rule": "a1", "violated": true, "why": "x"}], "findings": []}\n```'
+    out = rv._parsed({"text": text, "cost": 0, "turns": 1, "denials": []}, rulecheck=True, checked=["a1", "b2"])
+    assert out["verdicts"] == [{"rule": "a1", "applies": True, "violated": True, "why": "x"},
+                               {"rule": "b2", "applies": False, "violated": False, "why": "not listed as applying"}]
+    assert [f["rule"] for f in out["findings"]] == ["a1"]  # a violation without a finding still reaches the review
+
+
+def test_main_review_drops_nits_rule_check_keeps_them():
+    pid = prompt_id()
+    assert rv.no_nits(pid)
+    calls: list = []
+
+    def run(prompt, effort, **kw):
+        calls.append(kw.get("system"))
+        if kw.get("system"):  # the rule check: the book is its system prompt, the PR is in the message
+            assert kw["system"].startswith(rv.BOOK_HEAD) and "Rules to check" in prompt and "a1" in prompt
+            body = {"applies": [{"rule": "a1", "violated": True, "why": "x"}], "findings": [F("r1", "nit", "a1")]}
+        else:
+            body = [F("f1", "major"), F("f2", "nit")]
+        return {"text": f"```json\n{json.dumps(body)}\n```", "cost": 0.1, "turns": 1, "denials": [], "usage": {},
+                "model": "m"}
+    old, old_rules, old_drop = rv.llm.run, rv.load_rules, rv.drop_repeats
+    rv.llm.run, rv.load_rules = run, lambda name: RULES
+    rv.drop_repeats = lambda main, rc, confirm=True: (list(rc), 0.0)
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            (pathlib.Path(d) / "PR.diff").write_text("diff --git a/x.py b/x.py\n")
+            out = rv.run_reviewer(pathlib.Path(d), {"number": 1, "title": "t", "body": "b"}, f"{pid}+v0043@medium-rc")
+    finally:
+        rv.llm.run, rv.load_rules, rv.drop_repeats = old, old_rules, old_drop
+    sev = sorted((f.get("rule") is not None, f["severity"]) for f in out["findings"])
+    assert sev == [(False, "major"), (True, "nit")], sev
+
+
+if __name__ == "__main__":
+    for name, f in list(globals().items()):
+        if name.startswith("test_"):
+            f()
+    print("ok")

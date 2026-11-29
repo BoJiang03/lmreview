@@ -145,6 +145,9 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("rollback", help="make an earlier version the book in use, as a new version").add_argument(
         "version", help="e.g. v0001")
     sub.add_parser("discard", help="drop the candidate without vetting it")
+    pr_ = sub.add_parser("prune", help="retire entries whose findings are mostly judged invalid on samples they "
+                                       "were not written from ([prune] bars; free: reads judged runs)")
+    pr_.add_argument("--apply", action="store_true", help="retire them as a new version (default: only list)")
     cp = sub.add_parser("compress", help="make the book in use smaller (trim or merge) as a candidate; "
                                          "`lmreview vet` keeps what loses no proven case (paid)")
     cp.add_argument("--max-cost", type=float, default=get("budget", "compress"), help="drafts, final texts, verify")
@@ -235,6 +238,9 @@ def main(argv: list[str] | None = None) -> None:
             print(state.discard())
         else:
             print(f"book in use: {state.vname(state.init(a.book, a.note, a.seeded_from))}")
+    elif a.cmd == "prune":
+        from .state import prune_step
+        print(prune_step(a.apply))
     elif a.cmd == "retain":
         if a.covered and not a.reviewer:
             sys.exit("retain --covered needs --reviewer with the main review: a rule check alone cannot find covered points")

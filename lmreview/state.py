@@ -1330,3 +1330,80 @@ def round_(prs: list[int | str], review_cost: float | None = None, judge_cost: f
         st.cost = llm.SPENT - spent0  # every paid call of the round: review, judge, distill, vet, compress
         out.append(f"round total: ${st.cost:.2f}")
     return "\n".join(out + ["", status()])
+
+
+# ---- precision: retire entries whose findings are mostly invalid ---------------------------------------------
+
+def rule_precision(cfg: Config | None = None) -> dict[str, dict]:
+    """Per active entry of the book in use, its findings on judged runs: {"n", "invalid", "human": [severity of
+    each human point matched]}.
+
+    Counted: runs in the data dir's runs/ + scores/ whose reviewer's book holds the entry with its current
+    when / expect; not samples of the test split, nor samples whose gold holds one of the entry's evidence
+    comments (it was written from them).
+    """
+    from .reviewer import parse_reviewer
+    cfg = cfg or Config()
+    cur = {r["id"]: r for r in load_book(vname(head())) if r.get("status", "active") == "active"}
+    src = {i: {cid_of(e) for e in r.get("evidence") or []} for i, r in cur.items()}
+    sp = cfg.data / "dataset" / "samples.jsonl"
+    test = {f"{s['pr']}-{s['commit'][:8]}" for s in map(json.loads, sp.open()) if s.get("split") == "test"} \
+        if sp.exists() else set()
+    text = lambda r: (r.get("when"), r.get("expect"))  # noqa: E731
+    out = {i: {"n": 0, "invalid": 0, "human": []} for i in cur}
+    books: dict[str, dict | None] = {}
+    for sd in sorted((cfg.data / "scores").glob("*+*")):
+        try:
+            book = parse_reviewer(sd.name.split("#")[0])[1]
+            if book not in books:
+                books[book] = {r["id"]: r for r in load_book(book)}
+        except (ValueError, OSError):
+            books.setdefault(sd.name, None)
+            continue
+        B = books[book]
+        for f in sd.glob("*.json"):
+            rp = cfg.data / "runs" / sd.name / f.name
+            if f.stem in test or not rp.exists():
+                continue
+            s, run = json.loads(f.read_text()), json.loads(rp.read_text())
+            gold = {cid_of(g) for g in s.get("gold_ids") or []}
+            by = {x["id"]: x for x in run.get("findings") or []}
+            hum: dict = {}
+            for h in s.get("human") or []:
+                for a in h.get("matched_ai") or []:
+                    hum.setdefault(a, []).append(h.get("severity"))
+            for a in s.get("ai") or []:
+                i = by.get(a["id"], {}).get("rule")
+                if i not in cur or i not in B or text(B[i]) != text(cur[i]) or gold & src[i]:
+                    continue
+                out[i]["n"] += 1
+                out[i]["invalid"] += a.get("valid") is False
+                out[i]["human"] += hum.get(a["id"], [])
+    return out
+
+
+def prune_step(apply: bool = False, cfg: Config | None = None) -> str:
+    """Retire the entries of the book in use whose findings are mostly judged invalid ([prune] bars, see
+    rule_precision); without `apply`, only list them. Free: it reads judged runs, it runs nothing."""
+    p = get("prune", "min_findings"), get("prune", "max_invalid"), get("prune", "max_human")
+    stats = rule_precision(cfg)
+    bad = {i: x for i, x in stats.items() if x["n"] >= int(p[0]) and x["invalid"] / x["n"] >= float(p[1])
+           and len(x["human"]) <= int(p[2])}
+    lines = [f"{len(bad)} of {len(stats)} entries below the bar (>= {p[0]} findings, >= {float(p[1]):.0%} invalid, "
+             f"<= {p[2]} human points):"] + [f"  {i}: {x['invalid']}/{x['n']} invalid, {len(x['human'])} human"
+                                             for i, x in sorted(bad.items())]
+    if not apply or not bad:
+        return "\n".join(lines + ([] if apply else ["(list only; --apply retires them)"]))
+    with lock():
+        if candidate():
+            raise RuntimeError("a candidate is pending (vet or discard it first): pruning would change its base")
+        rules = load_book(vname(head()))
+        for r in rules:
+            if r["id"] in bad:
+                x = bad[r["id"]]
+                r["status"] = "retired"
+                r["retired"] = {"date": _now()[:10], "by": "prune",
+                                "why": f"precision: {x['invalid']}/{x['n']} findings invalid, {len(x['human'])} human points"}
+        n = new_version(rules, head(), by="prune")
+        log("prune", version=n, retired={i: f"{x['invalid']}/{x['n']}" for i, x in bad.items()})
+    return "\n".join(lines + [f"book in use: {vname(n)}"])

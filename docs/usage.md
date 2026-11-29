@@ -105,7 +105,7 @@ that changes is in its state directory: `lmreview/state/` (in git) for this chec
 | --- | --- | --- |
 | reviewer prompts (main review, rule check, rule pick: one prompt id) | `lmreview/prompts/reviewer.md`, `rulecheck.md`, `rulepick.md` | people (git) |
 | settings: review, judge, distill, vet, retain, compress, cost caps, paths | `lmreview/config.toml` (override: `LMREVIEW_CONFIG`) | people (git) |
-| book in use / every version | `state/HEAD.json`, `state/book.jsonl` / `state/history/vNNNN.jsonl` (+ `.meta.json`) | `vet`, `rollback`, `init` |
+| book in use / every version | `state/HEAD.json`, `state/book.jsonl` / `state/history/vNNNN.jsonl` (+ `.meta.json`) | `vet`, `prune`, `rollback`, `init` |
 | candidate waiting for vet | `state/candidate/` | `distill`, `compress` |
 | one row per human comment point (`<id>`, or `<id>:<k>` when a comment makes several) | `state/ledger.jsonl` | `judge`, `distill`, `vet`, `retain` |
 | comment annotations: points, type, severity (cache, once per sample) | `data/annotations/a1/` | `judge` |
@@ -138,11 +138,15 @@ merged, retired or rewrote (vet only samples a few of them, once). `lmreview sta
 three prompt files and the review settings (`[review] rulecheck_effort`, `rulecheck_stage_words`);
 the default is the current prompt with the book in use (`lmreview status`).
 
-- `-rc`: the main review plus a rule check, one more agent that gives a verdict (applies, violated, why)
-  on every applicable rule. The rule check has no tools: it reads the diff and discussion in its prompt.
+- `-rc`: the main review plus a rule check, one more agent that lists the rules that apply, each with
+  violated and why (rules it leaves out do not apply). The rule check has no tools: the whole book (active
+  entries) is its system prompt, the same for every PR, so calls after the first read it from the prompt
+  cache; the diff, discussion and the ids of the rules to check follow in its message.
   Past `rulecheck_stage_words`, one call first picks the rules worth checking from their "when" lines.
   The findings of both are listed side by side. This is the production reviewer.
   With a `rules: checkonly` prompt the main review gets no rules; the rule check alone owns them.
+- `findings: nonit` (prompt directive): the main review reports no nits (any it writes are dropped); the
+  rule check's nits stay, since they come from maintainers' comments.
 - `-ro`: the rule check alone. vet and retain replay with it.
 
 The reviewer sees each rule's id, kind, when, expect and why, never its `examples`.
@@ -163,6 +167,7 @@ cap in effect). They stop starting new LLM calls once they reach it, and `0` pri
 | `lmreview compress [--stage trim\|merge] [--repair]` | Make the book in use smaller as a candidate; `vet` keeps what loses no proven case. |
 | `lmreview status` | Book in use, candidate, ledger counts. |
 | `lmreview init BOOK.jsonl [--note T]` | Start the state from a rulebook file as v0001 (an empty file: no entries). |
+| `lmreview prune [--apply]` | Free. Entries whose findings are mostly judged invalid on samples they were not written from (no test-split samples; `[prune]` bars) are listed; `--apply` retires them as a new version. |
 | `lmreview rollback vN` / `discard` | Make vN the book in use again as a new version / drop the candidate. |
 
 - `vet` promotes what works and drops or reverts the rest. A failed comment keeps its attempt (book,

@@ -1,4 +1,5 @@
 <!-- rules: nowhy -->
+<!-- findings: nonit -->
 You are reviewing pull request #{number} of @PROJECT@@ABOUT@.
 
 Your working directory holds the repository as of the PR's head commit. The PR's changes are in
@@ -48,6 +49,9 @@ Go through these checks, in the project's own language and conventions:
     interface, not private members.
 11. Scope: if the PR mixes unrelated changes, say how to split it.
 
+Do not report nits: naming, wording, formatting, comment or docstring style, and other preferences
+that change neither behavior nor how hard the code is to maintain.
+
 Describe each finding at its true scope; do not force it onto a line:
 - "line": about specific code; give the line range(s). Use this even when the problem spans
   several places or files: list them all in "locations".
@@ -65,7 +69,7 @@ after it. Keep each "body" to the point: what is wrong, why it matters, what to 
 
 ```json
 [
-  {{"id": "f1", "severity": "blocker|major|minor|nit", "scope": "line|file|pr",
+  {{"id": "f1", "severity": "blocker|major|minor", "scope": "line|file|pr",
     "title": "short claim", "body": "what is wrong, why it matters, what to change",
     "locations": [{{"path": "src/...", "start": 120, "end": 123, "side": "new", "role": "primary"}},
                   {{"path": "docs/...", "start": 40, "end": 40, "side": "new", "role": "related"}}],

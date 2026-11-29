@@ -72,10 +72,10 @@ def prompt_template(version: str) -> tuple[str, tuple[str, ...]]:
 
     A prompt may start with directive lines that are not sent to the model:
     `<!-- context: vllm -->` (extra workspace context), `<!-- rules: nowhy -->` (see rule_why) and
-    `<!-- rules: checkonly -->` (see rules_in_main).
+    `<!-- rules: checkonly -->` (see rules_in_main) and `<!-- findings: nonit -->` (see no_nits).
     """
     text, ctx = prompt_path(version).read_text(), ()
-    while m := re.match(r"<!--\s*(context|rules):\s*([\w, .-]*?)\s*-->\n", text):
+    while m := re.match(r"<!--\s*(context|rules|findings):\s*([\w, .-]*?)\s*-->\n", text):
         if m[1] == "context":
             ctx = tuple(x.strip() for x in m[2].split(",") if x.strip())
         text = text[m.end():]
@@ -89,6 +89,13 @@ def rule_why(version: str) -> bool:
     reviewer acts on when + expect; leaving it out shortens every review's rule list (2026-11-25).
     """
     return not re.search(r"^<!--\s*rules:\s*nowhy\s*-->$", prompt_path(version).read_text(), re.M)
+
+
+def no_nits(version: str) -> bool:
+    """Whether the main review of prompt `version` reports no nits (`<!-- findings: nonit -->`): its nit
+    findings are dropped even if it writes some. The rule check's nits stay: they come from maintainers.
+    """
+    return bool(re.search(r"^<!--\s*findings:\s*nonit\s*-->$", prompt_path(version).read_text(), re.M))
 
 
 def rules_in_main(version: str, reviewer: str) -> bool:
@@ -238,8 +245,13 @@ def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
     n, rc, ro = 1, rulecheck_of(reviewer) and bool(use), ruleonly_of(reviewer)
     tools = TOOLS
 
+    nonit = no_nits(version)
+
     def once() -> dict:
-        return _parsed(llm.run(prompt, effort, cwd=str(wt), tools=tools))
+        r = _parsed(llm.run(prompt, effort, cwd=str(wt), tools=tools))
+        if nonit and r["findings"] is not None:
+            r["findings"] = [f for f in r["findings"] if f.get("severity") != "nit"]
+        return r
 
     def side_by_side(ok: list[dict]) -> dict:  # no merge call, ids made unique as "<run>.<id>"
         main = [f for x in ok if x.get("kind") != "rulecheck" for f in x["findings"]]
@@ -253,19 +265,20 @@ def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
         return {"findings": fs, "error": None, "raw": "", "cost": cost, "turns": 0, "denials": [], "usage": {}}
 
     def rulecheck() -> dict:
-        """The rule-check agent: a verdict per rule, so a long rulebook cannot crowd rules out. It reads the
-        diff and discussion without tools, on a long book after a picking stage (rule_stage)."""
+        """The rule-check agent: a verdict on every rule that applies, so a long rulebook cannot crowd rules
+        out. It reads the diff and discussion without tools, on a long book after a picking stage
+        (rule_stage). The whole book is its system prompt, the same text for every PR, so every call after
+        the first reads it from the prompt cache; the PR's context and the rule ids to check follow."""
         t = part_path(version, "rulecheck").read_text()
         ctx = rulecheck_context(wt)
         rce = str(prompt_params(version)["rulecheck_effort"])  # its own effort, part of the prompt id
-        rsys = None
-        if "{shared}" in t:  # the PR and its context go in the system prompt, the same for the picking stage and
-            # the check, so the check reads them from the cache the pick wrote instead of paying for them again
-            rsys = (SHARED_HEAD.format(**pr_meta(raw)) + ctx).strip()
+        rsys = book_system(load_rules(rules), rule_why(version))
+
         def one(rules_: list[dict]) -> dict:
             check, pick = rule_stage(version, rules_, ctx, raw, rce, rsys)
-            p = t.format(rules="\n".join(rule_lines(check, rule_why(version))), context=ctx, shared="", **pr_meta(raw))
-            r = _parsed(llm.run(p, rce, cwd=str(wt), tools="", system=rsys), rulecheck=True)
+            ids = [x["id"] for x in check]
+            p = t.format(rule_ids=", ".join(ids), context=ctx, **pr_meta(raw))
+            r = _parsed(llm.run(p, rce, cwd=str(wt), tools="", system=rsys), rulecheck=True, checked=ids)
             if pick:  # rules left out in stage 1 get a verdict too: not applicable
                 left = [x["id"] for x in rules_ if x not in check]
                 r["verdicts"] = list(r.get("verdicts") or []) + [
@@ -375,7 +388,17 @@ def symbol_context(wt: pathlib.Path, diff: str) -> str:
     return "\n".join(lines)
 
 
-SHARED_HEAD = "You review pull request #{number} of LMCache ({title}). Its diff and context:\n\n"
+BOOK_HEAD = ("You check pull requests of LMCache against the team's review rules, distilled from past reviews. "
+             "A principle applies to any code; a knowledge entry tells you where in LMCache a principle bites. "
+             "When an entry names its principle, check both. The rules:\n")
+
+
+def book_system(rules: list[dict], why: bool) -> str:
+    """The rule check's system prompt: every active rule of the book, in book order. It depends on the book
+    alone, not on the PR, so the calls of every PR share it as a cached prompt prefix (the cache does not
+    depend on the working directory)."""
+    act = [r for r in rules if r.get("status", "active") == "active"]
+    return BOOK_HEAD + "\n".join(rule_lines(act, why)) + "\n"
 
 
 def rulecheck_context(wt: pathlib.Path) -> str:
@@ -411,7 +434,7 @@ def rule_stage(version: str, use: list[dict], ctx: str, raw: dict, effort: str,
         ctx: the diff and discussion (rulecheck_context).
         raw: the PR, for its number and title.
         effort: thinking effort of the call.
-        system: the system prompt of the rule check (the PR and its context).
+        system: the system prompt of the rule check (the whole book, book_system).
 
     Returns:
         (the rules to check in full, the picking call's {"cost", "usage"} or None when not staged; a
@@ -425,9 +448,9 @@ def rule_stage(version: str, use: list[dict], ctx: str, raw: dict, effort: str,
         t = part_path(version, "rulepick").read_text()
     except FileNotFoundError:  # a prompt version from before staging
         return use, None
-    lines = "\n".join(f"- {r['id']}: {r.get('when') or r.get('rule', '')}" for r in use)
     try:
-        res = llm.run(t.format(rules=lines, context=ctx, shared="", **pr_meta(raw)), effort, tools="", system=system)
+        res = llm.run(t.format(rule_ids=", ".join(r["id"] for r in use), context=ctx, **pr_meta(raw)), effort,
+                      tools="", system=system)
     except Exception:  # a failed pick checks every rule rather than losing the rule check
         return use, None
     try:
@@ -449,16 +472,23 @@ def _unfiled(verdicts: object, findings: list) -> list[dict]:
              "body": str(v.get("why") or ""), "locations": [], "rule": v["rule"]} for i, v in enumerate(vs, 1)]
 
 
-def _parsed(r: dict, rulecheck: bool = False) -> dict:
+def _parsed(r: dict, rulecheck: bool = False, checked: list[str] | None = None) -> dict:
     """One llm.run result as run-file fields: findings (None if unparsable) and the error; a rule check
-    (rulecheck.md output: {"verdicts", "findings"}) also keeps its per-rule verdicts."""
+    (rulecheck.md output: {"applies", "findings"}) also keeps a verdict per checked rule: those listed in
+    "applies" apply, the other `checked` ones do not."""
     findings, error, verdicts = None, None, None
     try:
         obj = llm.extract_json(r["text"])
         if rulecheck:
             if not isinstance(obj, dict):
-                raise SchemaError("rule check output must be an object with verdicts and findings")
-            verdicts, obj = obj.get("verdicts"), obj.get("findings") or []
+                raise SchemaError("rule check output must be an object with applies and findings")
+            ap = [v for v in obj.get("applies") or [] if isinstance(v, dict) and v.get("rule")]
+            listed = {v["rule"] for v in ap}
+            verdicts = [{"rule": v["rule"], "applies": True, "violated": bool(v.get("violated")),
+                         "why": v.get("why", "")} for v in ap] + \
+                [{"rule": i, "applies": False, "violated": False, "why": "not listed as applying"}
+                 for i in checked or [] if i not in listed]
+            obj = obj.get("findings") or []
             obj = obj + _unfiled(verdicts, obj)
         findings = to_dicts(parse_findings(obj))
     except (ValueError, SchemaError) as e:  # SchemaError is a ValueError; kept explicit for clarity

@@ -141,8 +141,8 @@ def test_generic_project() -> None:
     home, _ = new_home()
     watch.render_prompts(watch.GENERIC, home / "prompts", "Foo", 'a "web" framework')
     (home / "config.toml").write_text(watch.overlay("main", "2026-11-20", ("Foo", 'a "web" framework'), home / "prompts"))
-    for f, keys in (("reviewer.md", ("number", "title", "body")), ("rulecheck.md", ("number", "title", "shared", "body", "rules")),
-                    ("rulepick.md", ("number", "title", "shared", "rules"))):
+    for f, keys in (("reviewer.md", ("number", "title", "body")), ("rulecheck.md", ("number", "title", "body", "context", "rule_ids")),
+                    ("rulepick.md", ("number", "title", "context", "rule_ids"))):
         text = (home / "prompts" / f).read_text().format(**{k: "X" for k in keys})
         assert "@" not in text.replace("@{", "") and "LMCache" not in text and "lmcache" not in text, f
     assert 'of Foo (a "web" framework).' in (home / "prompts" / "reviewer.md").read_text()

@@ -47,6 +47,17 @@ reps = 1               # runs per replayed case and book
 # Learning reviews with the production reviewer (2026-11-26: current prompt and book at [review] effort), and
 # a point counts as found only when every confirm run finds it; one found in some runs goes to distill as flaky.
 
+[prune]
+# `lmreview prune`: retire entries whose findings are mostly judged invalid on samples they were not distilled
+# from (test-split samples never count, so the eval stays fair). Only runs whose book holds the entry's current
+# text count. An entry is retired when it has at least min_findings such findings, at least max_invalid of them
+# invalid, and no more than max_human matched to a human point. 2026-11-29 on v0043: 7 entries; on test3 (not
+# used to choose) invalid findings -1.5 to -2 pp, recall unchanged but one loose major+ match. Looser bars
+# (min 4, 0.6) also retired v0033c1-007, which carried 3 human major+ points on test3.
+min_findings = 5
+max_invalid = 0.7
+max_human = 0
+
 [retain]
 # "Learned" means the production reviewer catches it every time (2026-11-26): `lmreview retain` (and round,
 # after each judge and vet) re-runs the rule check of the current prompt and book (-ro, see state.retain_reviewer)
