@@ -135,8 +135,7 @@ merged, retired or rewrote (vet only samples a few of them, once). `lmreview sta
 ### Reviewer names
 
 `<prompt>[+<book>][@<effort>][-rc|-ro]`, e.g. `pdba46ca9+v0032@medium-rc`. The prompt id hashes the
-three prompt files and the review settings (`[review] rulecheck_effort`, `rulecheck_stage_words`,
-`second_review_risk`);
+three prompt files and the review settings (`[review] rulecheck_effort`, `rulecheck_stage_words`);
 the default is the current prompt with the book in use (`lmreview status`).
 
 - `-rc`: the main review plus a rule check, one more agent that gives a verdict (applies, violated, why)
@@ -144,10 +143,6 @@ the default is the current prompt with the book in use (`lmreview status`).
   Past `rulecheck_stage_words`, one call first picks the rules worth checking from their "when" lines.
   The findings of both are listed side by side. This is the production reviewer.
   With a `rules: checkonly` prompt the main review gets no rules; the rule check alone owns them.
-- Second review: the main review ends with `RISK: <0-100>`, its estimate that a maintainer raises a
-  major problem. At or above `[review] second_review_risk` (50) a second, independent main review runs
-  and its findings that the first did not raise (one dedupe call) are added with ids `s<id>`; the run
-  record keeps `risk` and `second`. About 44% of PRs on test3.
 - `-ro`: the rule check alone. vet and retain replay with it.
 
 The reviewer sees each rule's id, kind, when, expect and why, never its `examples`.

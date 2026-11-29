@@ -213,8 +213,6 @@ def prompt_id(save: bool = False) -> str:
     texts = {"": (PROMPTS / "reviewer.md").read_text(), **{k: (PROMPTS / f"{k}.md").read_text() for k in PARTS}}
     # the staging threshold and the rule check's effort change its verdicts, so they are part of the name too
     stage = f"\0stage={get('review', 'rulecheck_stage_words')}\0rce={get('review', 'rulecheck_effort')}"
-    if get("review", "second_review_risk"):  # left out when off, so ids named before the setting existed stay
-        stage += f"\0second={get('review', 'second_review_risk')}"
     pid = "p" + hashlib.sha256(("\0".join(texts.values()) + stage).encode()).hexdigest()[:8]
     files = {(f"{pid}.{k}.md" if k else f"{pid}.md"): text for k, text in texts.items()}
     files[f"{pid}.params.json"] = json.dumps(_params(), sort_keys=True) + "\n"
@@ -228,7 +226,7 @@ def prompt_id(save: bool = False) -> str:
     return pid
 
 
-PARAMS = ("rulecheck_effort", "rulecheck_stage_words", "second_review_risk")  # [review] settings hashed into the prompt id
+PARAMS = ("rulecheck_effort", "rulecheck_stage_words")  # [review] settings hashed into the prompt id
 
 
 def _params() -> dict:

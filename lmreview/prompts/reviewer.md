@@ -82,10 +82,8 @@ as "related" (e.g. the other side of an inconsistency, a doc or caller that must
 Locations may be outside the diff. Lines refer to the file at this commit ("side": "new"), or to
 the base version for deleted code ("side": "old").
 
-Finish with two things, in this order, and nothing else. First one line `RISK: <0-100>`: your estimate,
-in percent, that a senior maintainer will raise a major or blocker problem on this PR, counting problems you
-report below and ones you suspect but could not confirm. Then one JSON block alone: a program reads it, not
-a person, so write no text after it. Keep each "body" to the point: what is wrong, why it matters, what to change.
+Finish with one JSON block alone: a program reads it, not a person, so write no text before or
+after it. Keep each "body" to the point: what is wrong, why it matters, what to change.
 
 ```json
 [
