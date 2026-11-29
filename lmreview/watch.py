@@ -378,9 +378,11 @@ def to_review(w: dict, prs: list[dict]) -> list[dict]:
 
 
 def deep_of(s: dict, pr: dict) -> int:
-    """How many main reviews `pr` gets: settings' "deep" when it carries the "deep_label" label, else 0 (normal)."""
+    """How many main reviews `pr` gets at most: settings' "deep" when it carries the "deep_label" label and
+    "deep" > 1, else 0 (a normal review)."""
     names = {x.get("name") for x in ((pr.get("labels") or {}).get("nodes") or [])}
-    return int(s.get("deep") or 0) if s.get("deep_label") and s["deep_label"] in names else 0
+    d = int(s.get("deep") or 0) if s.get("deep_label") and s["deep_label"] in names else 0
+    return d if d > 1 else 0
 
 
 def review_one(home: pathlib.Path, w: dict, pr: dict, post: bool) -> str:
@@ -512,7 +514,7 @@ def repost(repo: str, n: int) -> str:
     rec = w["reviewed"].get(str(n)) or {}
     if not rec.get("ok"):
         raise RuntimeError(f"#{n} has no saved review")
-    out = home / "reviews" / f"{n}-{rec['commit'][:8]}"
+    out = home / "reviews" / (f"{n}-{rec['commit'][:8]}" + ("-deep" if (rec.get("deep") or 0) > 1 else ""))
     published = publish_book(home, w)
     code = ("import json, pathlib, sys; from lmreview.reviewer import github_review; o = sys.argv[1]; "
             "r = json.load(open(o + '.json')); "

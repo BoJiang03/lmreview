@@ -216,7 +216,7 @@ is right. Answer with one ```json block listing every id exactly once:
 {items}"""
 
 
-def merge_reviews(runs: list[list[dict]]) -> tuple[list[dict], float]:
+def merge_reviews(runs: list[list[dict]]) -> tuple[list[dict], float, str | None]:
     """Merge the findings of several independent main reviews (deep review) by grouping them: one call
     ([review] dedupe_model, low effort) sees every finding and groups those that raise the same problem; it
     groups ids, it never rewrites a finding. Per group the finding kept is the most severe (then the longest
@@ -224,16 +224,16 @@ def merge_reviews(runs: list[list[dict]]) -> tuple[list[dict], float]:
     call leaves out stay as groups of their own; when the call fails, nothing is merged.
 
     Returns:
-        (the merged findings, the call's cost).
+        (the merged findings, the call's cost, the error when the call failed and nothing was merged).
     """
     tagged = {f"{i}.{f.get('id') or k}": (i, f) for i, run in enumerate(runs, 1) for k, f in enumerate(run, 1)}
     if len(runs) < 2 or not tagged:
-        return [{**f, "support": 1, "sources": [t]} for t, (_, f) in tagged.items()], 0.0
+        return [{**f, "support": 1, "sources": [t]} for t, (_, f) in tagged.items()], 0.0, None
 
     def line(t: str, f: dict) -> str:
         where = _primary_path(f) or f.get("scope") or "pr"
         return f"[{t}] ({f.get('severity')}, {where}) {f.get('title', '')}: {str(f.get('body', ''))[:600]}"
-    cost, groups = 0.0, []
+    cost, groups, error = 0.0, [], None
     try:
         r = llm.run(GROUP_PROMPT.format(n=len(runs), items="\n".join(line(t, f) for t, (_, f) in tagged.items())),
                     "low", model=str(get("review", "dedupe_model")))
@@ -245,15 +245,15 @@ def merge_reviews(runs: list[list[dict]]) -> tuple[list[dict], float]:
             if g:
                 groups.append(g)
         groups += [[t] for t in tagged if t not in seen]
-    except Exception:  # noqa: BLE001  a failed merge keeps every finding: a repeat beats a loss
-        groups = [[t] for t in tagged]
+    except Exception as e:  # noqa: BLE001  a failed merge keeps every finding: a repeat beats a loss
+        groups, error = [[t] for t in tagged], str(e) or type(e).__name__
     out = []
     for g in groups:
         best = min(g, key=lambda t: (SEVERITIES.index(tagged[t][1].get("severity", "nit"))
                                      if tagged[t][1].get("severity") in SEVERITIES else 9,
                                      -len(str(tagged[t][1].get("body", "")))))
         out.append({**tagged[best][1], "support": len({tagged[t][0] for t in g}), "sources": g})
-    return out, cost
+    return out, cost, error
 
 
 def new_major(merged: list[dict], run: int) -> int:
@@ -389,13 +389,13 @@ def deep_review(once: Callable[[], dict], rulecheck: Callable[[], dict] | None, 
     with ThreadPoolExecutor(3) as ex:
         rc = ex.submit(safe, rulecheck) if rulecheck else None
         done = list(ex.map(lambda _: safe(once), range(min(2, most))))
-        merged, mcost, at = [], 0.0, -1  # `merged` is of the usable reviews among done[:at]
+        merged, mcost, at, error = [], 0.0, 0, None  # `merged` is of the first `at` usable reviews
         while True:
             good = [x for x in done if x and x["findings"] is not None]
-            if len(good) >= 2 and at != len(done):
-                merged, c = merge_reviews([x["findings"] for x in good])
-                mcost, at = mcost + c, len(done)
-                if new_major(merged, len(good)) == 0:
+            if len(good) >= 2 and at != len(good):  # a new usable review: merge again
+                merged, c, error = merge_reviews([x["findings"] for x in good])
+                mcost, at = mcost + c, len(good)
+                if error or new_major(merged, len(good)) == 0:  # no merge: cannot tell what it added, stop
                     break
             if len(done) >= most:
                 break
@@ -411,12 +411,16 @@ def deep_review(once: Callable[[], dict], rulecheck: Callable[[], dict] | None, 
     fs = [{**f, "id": f["sources"][0]} for f in merged]
     cost = mcost
     if rcr and rcr["findings"] is not None:
-        kept, c = drop_repeats(merged, rcr["findings"])
+        try:
+            kept, c = drop_repeats(merged, rcr["findings"])
+        except Exception:  # noqa: BLE001  the paid reviews must not be lost to the dedupe call
+            kept, c = rcr["findings"], 0.0
         cost += c
         fs += [{**f, "id": f"rc.{f.get('id') or k}", "support": 1} for k, f in enumerate(kept, 1)]
     runs = [x for x in done if x] + ([rcr] if rcr else [])
     return {"findings": fs, "error": None, "raw": "", "turns": 0, "denials": [],
-            "cost": sum(x["cost"] for x in runs) + cost, "merge_cost": cost, "merged": len(good) > 1,
+            "cost": sum(x["cost"] for x in runs) + cost, "merge_cost": cost, "merged": len(good) > 1 and not error,
+            "merge_error": error,
             "usage": llm.add_usage(*(x.get("usage") for x in runs)), "parallel": len(good) + bool(rcr),
             "deep": len(good), "deep_max": most,
             "runs": [{k: x[k] for k in RUN_KEYS if k in x} for x in runs]}

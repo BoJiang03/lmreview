@@ -188,7 +188,7 @@ def main(argv: list[str] | None = None) -> None:
     if a.cmd == "watch":
         from . import watch
         keys = ("review", "learn", "post", "drafts", "settle_hours", "max_reviews", "max_learn", "round_cost", "review_since",
-                "book_repo")
+                "book_repo", "deep_label", "deep")
         opts = {k: getattr(a, k) for k in keys if getattr(a, k, None) is not None}
         if opts.get("deep_label") == "":
             opts["deep_label"] = None
