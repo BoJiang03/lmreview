@@ -21,11 +21,19 @@ For each rule to check, decide:
 - violated: if it applies, does the changed code do what the rule warns against? Answer from the
   code, not from the PR description.
 
-For each violation, write a finding with the rule's id in "rule". Its severity is what the problem
-costs the codebase, judged as a maintainer would: a design that every later change of this kind will
-have to work around is major. Do not raise anything that is not a rule violation. Do not raise a
+For each violation, write a finding with the rule's id in "rule". Do not raise anything that is not a rule violation. Do not raise a
 violation in code the PR leaves as it was, nor one you cannot point to in the changed code: a rule
 that only might be broken somewhere is not violated.
+
+Severity, the same scale for every finding (rate by consequence, not by how small the fix is):
+- "blocker": must not merge: it breaks correctness, loses or corrupts data, or breaks compatibility.
+- "major": a real bug, or a design or maintainability problem worth blocking the merge on: it can
+  corrupt, lose or mix up data; crash, hang or deadlock; leak a resource or release it twice; race under
+  concurrent callers or threads; break callers, replay, persistence or compatibility; fail in CI's
+  environment; or the change does not fix what it claims; or it is a design that every later change of
+  this kind will have to work around.
+- "minor": worth fixing, with limited impact.
+- "nit": cosmetic or preference (naming, wording, style).
 
 Rules to check (their text is in the system prompt): {rule_ids}
 

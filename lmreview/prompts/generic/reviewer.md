@@ -60,6 +60,16 @@ as "related" (e.g. the other side of an inconsistency, a doc or caller that must
 Locations may be outside the diff. Lines refer to the file at this commit ("side": "new"), or to
 the base version for deleted code ("side": "old").
 
+Severity, the same scale for every finding (rate by consequence, not by how small the fix is):
+- "blocker": must not merge: it breaks correctness, loses or corrupts data, or breaks compatibility.
+- "major": a real bug, or a design or maintainability problem worth blocking the merge on: it can
+  corrupt, lose or mix up data; crash, hang or deadlock; leak a resource or release it twice; race under
+  concurrent callers or threads; break callers, replay, persistence or compatibility; fail in CI's
+  environment; or the change does not fix what it claims; or it is a design that every later change of
+  this kind will have to work around.
+- "minor": worth fixing, with limited impact.
+- "nit": cosmetic or preference (naming, wording, style).
+
 Finish with one JSON block alone: a program reads it, not a person, so write no text before or
 after it. Keep each "body" to the point: what is wrong, why it matters, what to change.
 

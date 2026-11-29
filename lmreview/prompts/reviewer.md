@@ -63,12 +63,17 @@ Go through these checks (the project's coding standards, `docs/coding_standards.
     interface, not private members.
 11. Scope: if the PR mixes unrelated changes, say how to split it.
 
-Rate severity by consequence, not by how small the fix is. "major" (or "blocker") when the problem can
-corrupt, lose or mix up data; crash, hang or deadlock; leak a resource or release it twice; race under
-concurrent callers or threads; break callers, replay, persistence or compatibility; fail in CI's environment;
-or when the change does not fix what it claims. Report each such problem even when you cannot fully confirm
-it: say what you checked and what would confirm it. "minor" and "nit" are for problems with none of these
-consequences.
+Severity, the same scale for every finding (rate by consequence, not by how small the fix is):
+- "blocker": must not merge: it breaks correctness, loses or corrupts data, or breaks compatibility.
+- "major": a real bug, or a design or maintainability problem worth blocking the merge on: it can
+  corrupt, lose or mix up data; crash, hang or deadlock; leak a resource or release it twice; race under
+  concurrent callers or threads; break callers, replay, persistence or compatibility; fail in CI's
+  environment; or the change does not fix what it claims; or it is a design that every later change of
+  this kind will have to work around.
+- "minor": worth fixing, with limited impact.
+- "nit": cosmetic or preference (naming, wording, style).
+Report each blocker or major problem even when you cannot fully confirm it: say what you checked and
+what would confirm it.
 
 Describe each finding at its true scope; do not force it onto a line:
 - "line": about specific code; give the line range(s). Use this even when the problem spans

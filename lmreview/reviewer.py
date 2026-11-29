@@ -326,7 +326,8 @@ def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
             # shared / rules: a watch home's prompts rendered before 2026-11-29 still name them
             p = t.format(rule_ids=", ".join(ids), context=ctx, shared="",
                          rules="\n".join(rule_lines(check, rule_why(version))), **pr_meta(raw))
-            r = _parsed(llm.run(p, rce, cwd=str(wt), tools="", system=rsys), rulecheck=True, checked=ids)
+            r = _parsed(llm.run(p, rce, cwd=str(wt), tools="", system=rsys), rulecheck=True, checked=ids,
+                        rule_sev=rule_severities(check))
             if pick:  # rules left out in stage 1 get a verdict too: not applicable
                 left = [x["id"] for x in rules_ if x not in check]
                 r["verdicts"] = list(r.get("verdicts") or []) + [
@@ -511,17 +512,30 @@ def rule_stage(version: str, use: list[dict], ctx: str, raw: dict, effort: str,
     return (chosen or use), pick
 
 
-def _unfiled(verdicts: object, findings: list) -> list[dict]:
+def rule_severities(rules: list[dict]) -> dict[str, str]:
+    """{rule id: severity} from the annotated human points each rule was learned from (the highest);
+    {} when this checkout has no annotations."""
+    try:
+        from .annotate import entry_severity, severities
+        sev = severities(Config())
+        return {r["id"]: s for r in rules if (s := entry_severity(r, sev))}
+    except Exception:  # noqa: BLE001  no data dir / annotations: the default applies
+        return {}
+
+
+def _unfiled(verdicts: object, findings: list, rule_sev: dict[str, str] | None = None) -> list[dict]:
     """PR-level findings for rules judged violated that no rule-check finding cites, built from the
-    verdict's `why`, so a violation the model judged but did not write up still reaches the merge."""
+    verdict's `why`, so a violation the model judged but did not write up still reaches the merge. Its
+    severity is that of the human points the rule was learned from (`rule_sev`), else minor."""
     cited = {r for f in findings if isinstance(f, dict) for r in cites(f)}
     vs = [v for v in verdicts or [] if isinstance(v, dict) and v.get("violated") and v.get("rule")
           and v["rule"] not in cited]
-    return [{"id": f"rv{i}", "severity": "minor", "scope": "pr", "title": f"Violates team rule {v['rule']}",
+    return [{"id": f"rv{i}", "severity": (rule_sev or {}).get(v["rule"], "minor"), "scope": "pr", "title": f"Violates team rule {v['rule']}",
              "body": str(v.get("why") or ""), "locations": [], "rule": v["rule"]} for i, v in enumerate(vs, 1)]
 
 
-def _parsed(r: dict, rulecheck: bool = False, checked: list[str] | None = None) -> dict:
+def _parsed(r: dict, rulecheck: bool = False, checked: list[str] | None = None,
+            rule_sev: dict[str, str] | None = None) -> dict:
     """One llm.run result as run-file fields: findings (None if unparsable) and the error; a rule check
     (rulecheck.md output: {"applies", "findings"}) also keeps a verdict per checked rule: those listed in
     "applies" apply, the other `checked` ones do not."""
@@ -542,7 +556,7 @@ def _parsed(r: dict, rulecheck: bool = False, checked: list[str] | None = None) 
                 verdicts = [v for v in obj.get("verdicts") or [] if isinstance(v, dict) and keep(v.get("rule"))]
             # the book is the whole system prompt: keep only what is about the rules this call checks
             obj = [f for f in obj.get("findings") or [] if not isinstance(f, dict) or keep(f.get("rule"))]
-            obj = obj + _unfiled(verdicts, obj)
+            obj = obj + _unfiled(verdicts, obj, rule_sev)
         findings = to_dicts(parse_findings(obj))
     except (ValueError, SchemaError) as e:  # SchemaError is a ValueError; kept explicit for clarity
         error = str(e)
