@@ -72,10 +72,10 @@ def prompt_template(version: str) -> tuple[str, tuple[str, ...]]:
 
     A prompt may start with directive lines that are not sent to the model:
     `<!-- context: vllm -->` (extra workspace context), `<!-- rules: nowhy -->` (see rule_why) and
-    `<!-- rules: checkonly -->` (see rules_in_main) and `<!-- findings: nonit -->` (see no_nits).
+    `<!-- rules: checkonly -->` (see rules_in_main).
     """
     text, ctx = prompt_path(version).read_text(), ()
-    while m := re.match(r"<!--\s*(context|rules|findings):\s*([\w, .-]*?)\s*-->\n", text):
+    while m := re.match(r"<!--\s*(context|rules):\s*([\w, .-]*?)\s*-->\n", text):
         if m[1] == "context":
             ctx = tuple(x.strip() for x in m[2].split(",") if x.strip())
         text = text[m.end():]
@@ -89,13 +89,6 @@ def rule_why(version: str) -> bool:
     reviewer acts on when + expect; leaving it out shortens every review's rule list (2026-11-25).
     """
     return not re.search(r"^<!--\s*rules:\s*nowhy\s*-->$", prompt_path(version).read_text(), re.M)
-
-
-def no_nits(version: str) -> bool:
-    """Whether the main review of prompt `version` reports no nits (`<!-- findings: nonit -->`): its nit
-    findings are dropped even if it writes some. The rule check's nits stay: they come from maintainers.
-    """
-    return bool(re.search(r"^<!--\s*findings:\s*nonit\s*-->$", prompt_path(version).read_text(), re.M))
 
 
 def rules_in_main(version: str, reviewer: str) -> bool:
@@ -245,13 +238,8 @@ def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
     n, rc, ro = 1, rulecheck_of(reviewer) and bool(use), ruleonly_of(reviewer)
     tools = TOOLS
 
-    nonit = no_nits(version)
-
     def once() -> dict:
-        r = _parsed(llm.run(prompt, effort, cwd=str(wt), tools=tools))
-        if nonit and r["findings"] is not None:
-            r["findings"] = [f for f in r["findings"] if f.get("severity") != "nit"]
-        return r
+        return _parsed(llm.run(prompt, effort, cwd=str(wt), tools=tools))
 
     def side_by_side(ok: list[dict]) -> dict:  # no merge call, ids made unique as "<run>.<id>"
         main = [f for x in ok if x.get("kind") != "rulecheck" for f in x["findings"]]

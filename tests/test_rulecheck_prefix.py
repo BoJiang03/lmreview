@@ -29,9 +29,8 @@ def test_applies_list_becomes_a_verdict_per_checked_rule():
     assert [f["rule"] for f in out["findings"]] == ["a1"]  # a violation without a finding still reaches the review
 
 
-def test_main_review_drops_nits_rule_check_keeps_them():
+def test_rule_check_reads_the_book_from_its_system_prompt():
     pid = prompt_id()
-    assert rv.no_nits(pid)
     calls: list = []
 
     def run(prompt, effort, **kw):
@@ -53,7 +52,7 @@ def test_main_review_drops_nits_rule_check_keeps_them():
     finally:
         rv.llm.run, rv.load_rules, rv.drop_repeats = old, old_rules, old_drop
     sev = sorted((f.get("rule") is not None, f["severity"]) for f in out["findings"])
-    assert sev == [(False, "major"), (True, "nit")], sev
+    assert sev == [(False, "major"), (False, "nit"), (True, "nit")], sev
 
 
 if __name__ == "__main__":

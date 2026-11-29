@@ -145,8 +145,6 @@ the default is the current prompt with the book in use (`lmreview status`).
   Past `rulecheck_stage_words`, one call first picks the rules worth checking from their "when" lines.
   The findings of both are listed side by side. This is the production reviewer.
   With a `rules: checkonly` prompt the main review gets no rules; the rule check alone owns them.
-- `findings: nonit` (prompt directive): the main review reports no nits (any it writes are dropped); the
-  rule check's nits stay, since they come from maintainers' comments.
 - `-ro`: the rule check alone. vet and retain replay with it.
 
 The reviewer sees each rule's id, kind, when, expect and why, never its `examples`.

@@ -1,7 +1,6 @@
 <!-- context: vllm, dev -->
 <!-- rules: nowhy -->
 <!-- rules: checkonly -->
-<!-- findings: nonit -->
 You are reviewing pull request #{number} of LMCache (a KV-cache layer for LLM inference engines such as vLLM).
 
 Your working directory holds the repository as of the PR's head commit. The PR's changes are in
@@ -68,9 +67,8 @@ Rate severity by consequence, not by how small the fix is. "major" (or "blocker"
 corrupt, lose or mix up data; crash, hang or deadlock; leak a resource or release it twice; race under
 concurrent callers or threads; break callers, replay, persistence or compatibility; fail in CI's environment;
 or when the change does not fix what it claims. Report each such problem even when you cannot fully confirm
-it: say what you checked and what would confirm it. "minor" is for problems with none of these
-consequences. Do not report nits: naming, wording, formatting, comment or docstring style, and other
-preferences that change neither behavior nor how hard the code is to maintain.
+it: say what you checked and what would confirm it. "minor" and "nit" are for problems with none of these
+consequences.
 
 Describe each finding at its true scope; do not force it onto a line:
 - "line": about specific code; give the line range(s). Use this even when the problem spans
@@ -89,7 +87,7 @@ after it. Keep each "body" to the point: what is wrong, why it matters, what to 
 
 ```json
 [
-  {{"id": "f1", "severity": "blocker|major|minor", "scope": "line|file|pr",
+  {{"id": "f1", "severity": "blocker|major|minor|nit", "scope": "line|file|pr",
     "title": "short claim", "body": "what is wrong, why it matters, what to change",
     "locations": [{{"path": "lmcache/...", "start": 120, "end": 123, "side": "new", "role": "primary"}},
                   {{"path": "docs/...", "start": 40, "end": 40, "side": "new", "role": "related"}}],
