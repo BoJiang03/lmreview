@@ -1,3 +1,4 @@
+"""lmreview prune: which judged findings count toward an entry's precision."""
 import json
 import pathlib
 import tempfile
@@ -10,12 +11,14 @@ BOOK = [{"id": "a", "when": "w", "expect": "e", "evidence": [111]},
 
 
 def sample(data: pathlib.Path, rv: str, key: str, gold: list, ai: list, human: list, findings: list) -> None:
+    """Write one judged run (scores + runs) of reviewer `rv` on sample `key`."""
     for d, obj in (("scores", {"gold_ids": gold, "ai": ai, "human": human}), ("runs", {"findings": findings})):
         (data / d / rv).mkdir(parents=True, exist_ok=True)
         (data / d / rv / f"{key}.json").write_text(json.dumps(obj))
 
 
-def test_precision_counts_only_other_samples_and_current_text():
+def test_precision_counts_only_other_samples_and_current_text() -> None:
+    """Not counted: an entry's source samples, test-split samples, runs of a book with an older text of the entry."""
     old = st.load_book, st.head
     st.load_book = lambda name: [dict(r, when="old") if name == "v0002" and r["id"] == "a" else r for r in BOOK]
     st.head = lambda: 3

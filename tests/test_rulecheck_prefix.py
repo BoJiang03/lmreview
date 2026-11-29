@@ -1,3 +1,4 @@
+"""The rule check reads the whole book from a fixed system prompt and lists only the rules that apply."""
 import json
 import pathlib
 import tempfile
@@ -11,17 +12,20 @@ RULES = [{"id": "a1", "kind": "principle", "when": "w1", "expect": "e1"},
 
 
 def F(i: str, sev: str, rule: str | None = None) -> dict:
+    """A minimal finding."""
     return {"id": i, "severity": sev, "scope": "pr", "title": i, "body": "b", "locations": [],
             **({"rule": rule} if rule else {})}
 
 
-def test_book_system_is_the_same_for_every_pr():
+def test_book_system_is_the_same_for_every_pr() -> None:
+    """The system prompt holds every active rule (path-scoped too), never a retired one, and nothing of the PR."""
     s = rv.book_system(RULES, False)
     assert "[a1]" in s and "[b2]" in s and "[c3]" not in s  # path-scoped rules too; retired ones never
     assert s == rv.book_system(list(RULES), False)
 
 
-def test_applies_list_becomes_a_verdict_per_checked_rule():
+def test_applies_list_becomes_a_verdict_per_checked_rule() -> None:
+    """Rules listed in "applies" apply; the other checked rules get a not-applicable verdict."""
     text = '```json\n{"applies": [{"rule": "a1", "violated": true, "why": "x"}], "findings": []}\n```'
     out = rv._parsed({"text": text, "cost": 0, "turns": 1, "denials": []}, rulecheck=True, checked=["a1", "b2"])
     assert out["verdicts"] == [{"rule": "a1", "applies": True, "violated": True, "why": "x"},
@@ -29,11 +33,12 @@ def test_applies_list_becomes_a_verdict_per_checked_rule():
     assert [f["rule"] for f in out["findings"]] == ["a1"]  # a violation without a finding still reaches the review
 
 
-def test_rule_check_reads_the_book_from_its_system_prompt():
+def test_rule_check_reads_the_book_from_its_system_prompt() -> None:
+    """The rule check gets the book as its system prompt and the rule ids in its message; both sides' findings stay."""
     pid = prompt_id()
     calls: list = []
 
-    def run(prompt, effort, **kw):
+    def run(prompt: str, effort: str, **kw: object) -> dict:
         calls.append(kw.get("system"))
         if kw.get("system"):  # the rule check: the book is its system prompt, the PR is in the message
             assert kw["system"].startswith(rv.BOOK_HEAD) and "Rules to check" in prompt and "a1" in prompt
