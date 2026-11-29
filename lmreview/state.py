@@ -1387,7 +1387,7 @@ def prune_step(apply: bool = False, cfg: Config | None = None) -> str:
     rule_precision); without `apply`, only list them. Free: it reads judged runs, it runs nothing."""
     p = get("prune", "min_findings"), get("prune", "max_invalid"), get("prune", "max_human")
     stats = rule_precision(cfg)
-    bad = {i: x for i, x in stats.items() if x["n"] >= int(p[0]) and x["invalid"] / x["n"] >= float(p[1])
+    bad = {i: x for i, x in stats.items() if x["n"] and x["n"] >= int(p[0]) and x["invalid"] / x["n"] >= float(p[1])
            and len(x["human"]) <= int(p[2])}
     lines = [f"{len(bad)} of {len(stats)} entries below the bar (>= {p[0]} findings, >= {float(p[1]):.0%} invalid, "
              f"<= {p[2]} human points):"] + [f"  {i}: {x['invalid']}/{x['n']} invalid, {len(x['human'])} human"
