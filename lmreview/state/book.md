@@ -1,18 +1,8 @@
-# Rulebook v0043
+# Rulebook v0044
 
-76 active entries, 5514 words (when + expect; the reviewer sees these, not why or examples). Generated from book.jsonl; do not edit.
+69 active entries, 5027 words (when + expect; the reviewer sees these, not why or examples). Generated from book.jsonl; do not edit.
 
-## Principle (62)
-
-### cx05k1-005
-
-**When** A change adds another sibling implementation of a concept loose beside unrelated modules, or a file in one tree (CI folder, scripts directory) references a script or resource inside another tree.
-
-**Expect** Ask to group them in a dedicated folder: sibling implementations into a subpackage for the concept, shared files into one folder every consumer references.
-
-*Why (record only)*: Grouped code is navigable; cross-tree paths break and hide sharing.
-
-<sub>v2 · minor severity · area ci-build,mp,platform · 3 comments from 3 PRs</sub>
+## Principle (58)
 
 ### cx05k1-008
 
@@ -124,16 +114,6 @@
 
 <sub>v1 · minor severity · area distributed,docs · 11 comments from 3 PRs</sub>
 
-### cx11k1-001
-
-**When** A change writes persisted data that readers or a restart may load, or changes which fields that data holds.
-
-**Expect** Ask that no partial or incompatible entry loads: write to a temp path, atomically replace() it onto the final path and unlink the temp on failure (the existing pattern); reject or skip old entries missing a field the configuration requires instead of defaulting it.
-
-*Why (record only)*: Partial or stale-format entries otherwise load as valid data.
-
-<sub>v2 · major severity · area overall,storage · 2 comments from 2 PRs</sub>
-
 ### v0003c1-006
 
 **When** a change extracts a few lines into a new helper function or method that has exactly one call site and no independent reuse
@@ -153,16 +133,6 @@
 *Why (record only)*: Readers cannot follow plan context or 'same as X' justifications. A pointer to a contract's owner tells them where the truth lives.
 
 <sub>v4 · nit severity · area memory,mp · 3 comments from 2 PRs</sub>
-
-### v0009c5-004
-
-**When** A docstring or comment narrates in prose a control flow across components, threads or callbacks.
-
-**Expect** Ask for a call-graph diagram instead (e.g. ASCII) showing the thread or process of each step; if the PR description has one, move it into the code.
-
-*Why (record only)*: A reader cannot reliably rebuild control flow across threads and callbacks from a paragraph. A diagram makes it checkable at a glance.
-
-<sub>v3 · nit severity · area mp · 1 comments from 1 PRs</sub>
 
 ### v0011c1-002
 
@@ -383,16 +353,6 @@
 *Why (record only)*: Freeing resources under running work corrupts or crashes in-flight transfers.
 
 <sub>v1 · blocker severity · area mp,vllm-integration · 2 comments from 2 PRs</sub>
-
-### v0032c1-001
-
-**When** Deferred, queued or retried work captures an entry, registration or handle, but later resolves its target again by a reusable key (ID, name, slot). This includes a fallback that does a fresh lookup when the capture found nothing.
-
-**Expect** Ask to bind the work to the captured entry or its generation. When that entry is missing or no longer current, the work must fail directly and run its failure cleanup (e.g. releasing held locks), never calling code that looks the key up again. Ask for a separate regression test for each such path. The test removes the entry and re-registers the same key before the work runs, then asserts the work fails without touching the replacement. A test of one path does not cover another.
-
-*Why (record only)*: A reused key can point to a replacement target, so stale work silently runs against the new registration with old events, handles or IDs. Only a test that re-registers inside the window proves that each path is bound.
-
-<sub>v1 · major severity · area mp · 3 comments from 1 PRs</sub>
 
 ### v0033c1-001
 
@@ -632,7 +592,7 @@ This applies to private helpers too.
 
 <sub>v1 · minor severity · area distributed · 1 comments from 1 PRs</sub>
 
-## Knowledge (14)
+## Knowledge (11)
 
 ### v0011c1-003
 
@@ -673,26 +633,6 @@ This applies to private helpers too.
 *Why (record only)*: Hidden references to GPU KV tensors keep engine memory alive after the engine disconnects.
 
 <sub>v5 · major severity · area gpu-connector · 1 comments from 1 PRs</sub>
-
-### v0023c1-012
-
-**When** An added line references `native_storage_ops` (import, string module path, mock.patch target).
-
-**Expect** `lmcache.native_storage_ops` no longer exists; its contents, such as Bitmap, live in `lmcache.lmcache_native`. Note the ModuleNotFoundError at import and suggest `from lmcache.lmcache_native import <name>` or the matching string path.
-
-*Why (record only)*: A stale import of the removed native module breaks module load and every test that imports the module.
-
-<sub>v5 · blocker severity · area distributed · 2 comments from 1 PRs</sub>
-
-### v0026c1-004
-
-**When** Text or names call a block or chunk itself 'physical' or 'logical'.
-
-**Expect** In LMCache a block or chunk always corresponds to a fixed, predefined set of tokens. 'Physical' vs 'logical' qualifies only its size: the tensor dimension vs the number of tokens it logically covers. Ask to qualify the size instead.
-
-*Why (record only)*: Qualifying the block instead of its size implies two kinds of blocks that do not exist and confuses the tensor-size vs token-count distinction.
-
-<sub>v2 · minor severity · area mp · 1 comments from 1 PRs</sub>
 
 ### v0026c1-007
 
@@ -747,16 +687,6 @@ This applies to private helpers too.
 
 <sub>v1 · major severity · area vllm-integration · 1 comments from 1 PRs</sub>
 
-### v0040c1-002
-
-**When** A diff changes code that only a specific CI lane, or no lane, exercises. Examples are native sources or raw-pointer paths also built with HIP for AMD/ROCm, and a mode or transport the CI jobs never select. This also applies when such a PR is rebased.
-
-**Expect** Before approval, ask for a passing run of each lane exercising the changed path on the exact head commit. After any rebase, ask to rerun that lane and the focused tests. Older-commit or failed runs do not count. Where no job exercises the path, ask for a smoke test that does. Known facts: only the AMD lane builds HIP, and the K3 engine-driven jobs force SHM transport.
-
-*Why (record only)*: A fix is unverified on any path that no CI job runs on the head commit.
-
-<sub>v1 · major severity · area overall · 3 comments from 2 PRs</sub>
-
 ### v0040c1-003
 
 **When** A test replaces a method on an object or class by plain attribute assignment (e.g. `obj.method = MagicMock(...)`).
@@ -777,15 +707,17 @@ This applies to private helpers too.
 
 <sub>v1 · blocker severity · area overall,tests · 8 comments from 7 PRs</sub>
 
-## Retired (65)
+## Retired (72)
 
 - cx05k1-002: regrouped
 - cx05k1-004: regrouped
+- cx05k1-005: regrouped
 - cx05k1-012: regrouped
 - cx06k1-001: regrouped
 - cx06k1-002: regrouped
 - cx06k1-004: regrouped
 - cx08k1-001: regrouped
+- cx11k1-001: regrouped
 - v0003c1-001: Group sibling implementations and shared base abstractions into their own subpackage folders
 - v0003c1-003: Workers-to-coordinator events carry monotonic sequence numbers
 - v0003c1-004: Reuse existing eviction policy implementations instead of writing new ones
@@ -800,6 +732,7 @@ This applies to private helpers too.
 - v0008c1-001: Atomic file writes via a temporary file and rename
 - v0008c1-002: Reset/clear must not free or discard state that in-flight work still holds
 - v0008c1-003: Regression test for reset/clear while work is active
+- v0009c5-004: diagram instead of prose for control flow across components
 - v0009c5-005: no fallback path for a dependency that is always present where the code runs
 - v0009c5-006: extension guides state concrete steps and complete, grouped API signatures
 - v0009c5-007: documentation claims must match the current code and describe one mode
@@ -833,8 +766,10 @@ This applies to private helpers too.
 - v0023c1-001: names must state exactly what the thing is, without clashing or breaking sibling conventions
 - v0023c1-003: reuse LMCache's existing shared implementation or channel instead of a parallel one
 - v0023c1-007: new code duplicates logic already present in another function
+- v0023c1-012: imports of native modules removed by the refactor
 - v0024c1-001: explicit ownership of heap objects passed as raw owning pointers in C/C++
 - v0026c1-002: no vendor or engine specialization inside the generic layer
+- v0026c1-004: 'physical'/'logical' qualifies block or chunk size, never the block itself
 - v0026c1-005: Shared files reached by path across separate directory trees
 - v0026c1-006: Remove configuration knobs never set to a non-default value
 - v0026c1-008: grouped or sharded processing must preserve request order in outputs
@@ -843,4 +778,6 @@ This applies to private helpers too.
 - v0026c1-013: merge redundant overlapping CI or end-to-end test variants
 - v0027c1-001: Keep vendor/engine specifics out of the generic layer, in code and in its text
 - v0031c1-003: deferred work must stay bound to the registration it captured
+- v0032c1-001: deferred work re-resolving a reusable key: bind to the captured entry, fail directly, test re-registration on every path
 - v0038c1-006: AMD/HIP CI result on the exact head for HIP-built code
+- v0040c1-002: CI evidence for changed paths that only a specific lane, or no lane, exercises

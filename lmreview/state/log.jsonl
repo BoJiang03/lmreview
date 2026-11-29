@@ -195,3 +195,5 @@
 {"time": "2026-11-28T00:18:16+00:00", "step": "retain", "reviewer": "pdba46ca9+v0043@medium-ro", "cost": 0.66, "retained": 1, "requeued": 0, "unretained": 0, "needs_human": 0, "unknown": 0, "by_tier": {"major+": "0/0", "minor": "1/1", "nit": "0/0", "none": "0/0"}}
 {"time": "2026-11-28T00:20:27+00:00", "step": "distill", "name": "v0044c1", "parent": 43, "comments": 2, "not_rulable": 0, "summary": "rules/v0044c1.jsonl: 143 entries ({'principle': 123, 'knowledge': 20}) from 2 comments ({'learnable': 2}), $1.28"}
 {"time": "2026-11-28T00:24:34+00:00", "step": "vet", "name": "v0044c1", "verdict": "NONE KEPT", "cost": 1.66, "version": 43, "resolved": 0, "failed": 1, "needs_human": 1}
+{"time": "2026-11-29T05:51:59+00:00", "step": "promote", "version": 44, "parent": 43, "by": "prune"}
+{"time": "2026-11-29T05:51:59+00:00", "step": "prune", "version": 44, "retired": {"v0009c5-004": "13/17", "v0023c1-012": "5/5", "v0026c1-004": "4/5", "cx05k1-005": "5/7", "cx11k1-001": "7/7", "v0032c1-001": "4/5", "v0040c1-002": "4/5"}}
