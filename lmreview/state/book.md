@@ -1,8 +1,8 @@
-# Rulebook v0044
+# Rulebook v0050
 
-69 active entries, 5027 words (when + expect; the reviewer sees these, not why or examples). Generated from book.jsonl; do not edit.
+81 active entries, 6233 words (when + expect; the reviewer sees these, not why or examples). Generated from book.jsonl; do not edit.
 
-## Principle (58)
+## Principle (68)
 
 ### cx05k1-008
 
@@ -93,16 +93,6 @@
 *Why (record only)*: Inaccurate names and labels mislead readers and dispatch.
 
 <sub>v2 · minor severity · area ci-build,core-other,docs,gpu-connector,mp,overall,vllm-integration · 14 comments from 11 PRs</sub>
-
-### cx08k1-002
-
-**When** Generic-layer or base-type code gains something not inherent to every specialization: a device-type branch, a platform-package import, text naming a vendor or engine, or a base member that some subclasses don't need.
-
-**Expect** Ask to move it to the platform package, the engine integration module or the subclasses that use it, reached through an abstraction, and to phrase generic text vendor- and engine-neutrally.
-
-*Why (record only)*: Specializations in shared layers couple and burden every user.
-
-<sub>v2 · major severity · area mp,platform,vllm-integration · 9 comments from 5 PRs</sub>
 
 ### cx08k1-003
 
@@ -592,7 +582,117 @@ This applies to private helpers too.
 
 <sub>v1 · minor severity · area distributed · 1 comments from 1 PRs</sub>
 
-## Knowledge (11)
+### v0045c1-002
+
+**When** A change puts logic into one specialization (a backend, adapter or vendor binding) that is not specific to it and that sibling specializations would equally need, such as parsing or validating settings every sibling could have.
+
+**Expect** Ask whether it is exclusive to that specialization. If not, ask to move it to the shared base class or common module, leaving in the specialization only what is truly specific to it, such as a thin conversion into its native binding.
+
+*Why (record only)*: Generic logic inside one backend gets copied by every sibling backend that needs it.
+
+<sub>v1 · minor severity · area distributed,kernels · 4 comments from 1 PRs</sub>
+
+### v0045c1-003
+
+**When** A diff changes a line or hunk unrelated to the PR's purpose without changing what it does: whitespace or newline only, reformatting, or a line removed and re-added unchanged.
+
+**Expect** Ask, as a nit, to revert each such hunk so the diff contains only intended changes.
+
+*Why (record only)*: No-op edits add review noise, blame churn and merge conflicts.
+
+<sub>v1 · nit severity · area vllm-integration · 1 comments from 1 PRs</sub>
+
+### v0045c1-004
+
+**When** A new or extended message, protocol or request payload carries several fields as a positional list or tuple of primitive types whose meaning depends on order.
+
+**Expect** Ask to define a dataclass (or equivalent named-field type) with typed fields for the payload, and to send and handle that instead of an ordered list.
+
+*Why (record only)*: Positional primitive payloads break silently when fields are reordered or added, and they are unreadable at call sites.
+
+<sub>v1 · minor severity · area mp · 1 comments from 1 PRs</sub>
+
+### v0045c1-006
+
+**When** A change adds or documents a metric that reports a point-in-time level (usage ratio, occupancy, queue or container size) as a histogram or counter, sampled per tick or per event.
+
+**Expect** Ask to make it a gauge reporting the current value, registered through the project's gauge registration helper, and to update the metric's documented type.
+
+*Why (record only)*: A histogram of level samples hides the current value and depends on the sampling rate.
+
+<sub>v1 · minor severity · area docs · 1 comments from 1 PRs</sub>
+
+### v0045c1-007
+
+**When** An interface takes a full sequence that it uses to derive keys, chunk boundaries or positions, together with per-position data, and requires or silently assumes that the data covers the whole sequence from its first position. Signs: the data's size is validated against the full sequence's length (even when that check looks correct), or the data's first row is implicitly treated as the sequence's first position. Incremental producers usually hold data only for the newly computed part of the sequence, while the earlier part is already stored or cached.
+
+**Expect** Raise it as its own point and propose a concrete way to accept partial data, not only the observation that full coverage is required. Any good fix must let a caller state which part of the sequence the supplied data covers, validate the data's size against that covered part rather than the full sequence, and map each data row to its true position when building keys or chunks; existing full-coverage callers must keep working unchanged. Ask to document which positions the data is expected to cover. State the cost of leaving it as is: callers must pad or recompute data for positions that are already stored.
+
+*Why (record only)*: Incremental producers hold only the suffix data; requiring the full prefix forces them to zero-pad or recompute rows that are already cached just to pass validation.
+
+<sub>v3 · major severity · area core-other · 1 comments from 1 PRs</sub>
+
+### v0045c1-008
+
+**When** A PR claims to fix an off-by-one, a skipped first or last step, or a similar fencepost defect in existing counter-, index- or generator-driven logic, and changes a bound, comparison or step count to do so.
+
+**Expect** Before accepting the claim, simulate the ORIGINAL code from its initial state, reading code outside the diff. Note the steps done before the first call (preload, prefetch, priming next()) and each counter's starting value, then list which item each call handles through the last. If the original already handles every item, raise as its own point that the claimed defect does not occur, citing those initial-state facts. Ask to drop the change, or to reduce it to the step that is actually missing, and to hold off on fixes to deprecated code whose existing logic works. Ask for a test that fails on the unmodified code. A test whose step count mirrors the new code proves nothing, and a plausible PR description does not count as verification.
+
+*Why (record only)*: Fixes for bugs that do not exist change working control flow and can introduce the off-by-one they claim to remove.
+
+<sub>v1 · major severity · area overall · 1 comments from 1 PRs</sub>
+
+### v0048c1-001
+
+**When** Code shared by all variants (devices, vendors, engines, backends, subcommands) gains something not every variant needs. The shared code may be a generic layer, base type, common service, package entry file or integration serving all variants. What it gains may be a branch, flag or import specific to one variant; one variant's code or options; text naming one vendor or engine; a base member some subclasses don't use; or a parallel structure for one variant beside an existing one doing the same job.
+
+**Expect** Ask to move the variant-specific part behind an abstraction (platform layer, engine integration layer) or into the variant's own module, folder or subclass. Ask that one neutrally named structure serve all variants. Ask that generic code, names and messages not name a vendor or engine.
+
+*Why (record only)*: Shared code that knows about its variants grows a branch per variant and couples every variant to the others.
+
+<sub>v1 · major severity · area cli,mp,platform,vllm-integration · 12 comments from 7 PRs</sub>
+
+### v0048c1-002
+
+**When** A change adds or documents a lossy feature (quantization, compression, approximate reuse) whose evaluation shows only low-level fidelity numbers, such as reconstruction error, cosine similarity or compression ratio.
+
+**Expect** Ask for end-to-end task-accuracy results on a real model for each offered configuration, compared against the lossless baseline. The results should use standard evaluation tasks, including long-context retrieval, and should go in the feature's docs.
+
+*Why (record only)*: Small reconstruction errors do not tell users how much model output quality they lose.
+
+<sub>v1 · minor severity · area docs · 1 comments from 1 PRs</sub>
+
+### v0048c1-003
+
+**When** A change adds or documents a user-facing setting (config field, CLI flag, plugin option) that users must set or that usage examples show, though its value could be derived from the data or model the code handles, or a value exists that works for the common case.
+
+**Expect** Ask to infer the value at runtime where possible. Otherwise ask for a documented default that works for the common case, with the setting optional and left out of minimal usage examples.
+
+*Why (record only)*: Every required setting is a chance to misconfigure the feature and raises the barrier to trying it.
+
+<sub>v1 · minor severity · area docs · 2 comments from 1 PRs</sub>
+
+### v0049c1-006
+
+**When** Code catches an exception and continues without logging it, for example with pass, a default value or a skip. This includes handlers that a comment or docstring calls intentional or best-effort.
+
+**Expect** Raise each such handler as its own point. Ask for a warning log in the handler that names the operation skipped and the exception, so that failures and backend mismatches stay visible.
+
+*Why (record only)*: A silent handler hides real failures and backend mismatches.
+
+<sub>v1 · minor severity · area gpu-connector · 1 comments from 1 PRs</sub>
+
+### v0050c1-002
+
+**When** A PR's title or description claims a new capability, such as support for a device, platform, engine, mode or backend. The diff delivers only part of what that capability needs, for example by letting it import, start or be selected through stubs, fallbacks or overrides.
+
+**Expect** List every component the claimed path needs. For each one, point to what serves it on the new target, either in the diff or in existing code. A stub, a fallback, or another target's implementation does not count. A run on a path that bypasses the component does not count either. If any component is missing, raise a PR-level point. Ask the author either to narrow the title and scope to what is actually delivered, or to implement the missing pieces before merging.
+
+*Why (record only)*: Once merged, a PR's claim becomes the project's support statement. A claim of full support for a target the code only lets start up misleads users and hides the work that remains.
+
+<sub>v1 · major severity · area overall · 1 comments from 1 PRs</sub>
+
+## Knowledge (13)
 
 ### v0011c1-003
 
@@ -654,19 +754,6 @@ This applies to private helpers too.
 
 <sub>v2 · minor severity · area core-other · 1 comments from 1 PRs</sub>
 
-### v0035c1-001
-
-**When** Code re-implements what the standard library or LMCache already provides, even when the existing function is outside the diff. This covers manual grouping, counting or deduplicating loops, and logic repeating another function's, including hand-written tensor view, permute or stride manipulation. It also covers an LMCache capability rebuilt or reached through another channel.
-
-**Expect** Name the library function or existing code and ask to reuse it. Known locations:
-- eviction policies: lmcache/v1/distributed/eviction_policy/
-- MP server health checks and communication: the ZMQ MessageQueueClient, as in the health-monitoring thread in vllm_multi_process_adapter.py
-- re-viewing a strided or permuted tensor in memory order: attempt_permute_to_contiguous_view in lmcache/v1/gpu_connector/kv_format/contiguity.py
-
-*Why (record only)*: Duplicated logic drifts from the maintained implementation and bypasses tested helpers.
-
-<sub>v1 · major severity · area distributed,docs,mp,vllm-integration · 6 comments from 4 PRs</sub>
-
 ### v0037c1-001
 
 **When** A diff adds or edits tests, as a new file or as cases in an existing file, in a location that does not match their scope. One case is a test folder outside the top-level tests tree, such as one inside the package. Another is platform- or vendor-specific cases in a shared, platform-neutral test file or folder.
@@ -707,7 +794,41 @@ This applies to private helpers too.
 
 <sub>v1 · blocker severity · area overall,tests · 8 comments from 7 PRs</sub>
 
-## Retired (72)
+### v0045c1-005
+
+**When** Code validates that a configured device or resource path is the specific kind a feature requires, using only a broad check (it exists, it is a character or block device, it is a file) that other, incompatible kinds of device or resource would also pass.
+
+**Expect** Ask that the validation also check a property that actually identifies the required kind, such as a stable kernel naming convention, a device class or driver attribute, or a capability query, so that a path of the wrong kind is rejected at configuration time rather than failing obscurely at I/O time. The error raised should name what kind of device was expected and, where there is one, the expected form of the path.
+
+*Why (record only)*: A character-device check alone accepts non-NVMe devices, which then fail later and less clearly inside the I/O path.
+
+<sub>v1 · minor severity · area storage · 1 comments from 1 PRs</sub>
+
+### v0048c1-004
+
+**When** A change adds, renames or documents a command or subcommand of the `lmcache` CLI.
+
+**Expect** LMCache maintainers prefer CLI command and subcommand names without '-'. Ask to rename a hyphenated command to a single word, and to update its help text and docs to match. Option flags are not affected.
+
+*Why (record only)*: This is the maintainers' stated naming convention for the lmcache CLI.
+
+<sub>v1 · minor severity · area docs · 1 comments from 1 PRs</sub>
+
+### v0049c1-001
+
+**When** Code re-implements what the standard library or LMCache already provides, even when the existing function or class is outside the diff. This covers manual grouping, counting or deduplicating loops, and logic repeating another function's, including hand-written tensor view, permute or stride manipulation. It also covers a whole result, stats or report type rebuilt beside an existing class, and an LMCache capability rebuilt or reached through another channel.
+
+**Expect** Raise each re-implementation as its own point. Name the library function or existing code and ask to reuse it. When a whole type duplicates an existing class, name that class, not only smaller helpers inside the new type. Known locations:
+- eviction policies: lmcache/v1/distributed/eviction_policy/
+- MP server health checks and communication: the ZMQ MessageQueueClient, as in the health-monitoring thread in vllm_multi_process_adapter.py
+- re-viewing a strided or permuted tensor in memory order: attempt_permute_to_contiguous_view in lmcache/v1/gpu_connector/kv_format/contiguity.py
+- benchmark result statistics (durations, percentiles, throughput, ops/s): the existing `Metrics` class
+
+*Why (record only)*: Duplicated functionality drifts from the original and adds maintenance.
+
+<sub>v1 · major severity · area cli,distributed,docs,mp,vllm-integration · 7 comments from 5 PRs</sub>
+
+## Retired (76)
 
 - cx05k1-002: regrouped
 - cx05k1-004: regrouped
@@ -717,6 +838,7 @@ This applies to private helpers too.
 - cx06k1-002: regrouped
 - cx06k1-004: regrouped
 - cx08k1-001: regrouped
+- cx08k1-002: regrouped
 - cx11k1-001: regrouped
 - v0003c1-001: Group sibling implementations and shared base abstractions into their own subpackage folders
 - v0003c1-003: Workers-to-coordinator events carry monotonic sequence numbers
@@ -779,5 +901,8 @@ This applies to private helpers too.
 - v0027c1-001: Keep vendor/engine specifics out of the generic layer, in code and in its text
 - v0031c1-003: deferred work must stay bound to the registration it captured
 - v0032c1-001: deferred work re-resolving a reusable key: bind to the captured entry, fail directly, test re-registration on every path
+- v0035c1-001: reuse existing stdlib/LMCache code instead of re-implementing it
 - v0038c1-006: AMD/HIP CI result on the exact head for HIP-built code
 - v0040c1-002: CI evidence for changed paths that only a specific lane, or no lane, exercises
+- v0045c1-001: specialization leaking into shared code
+- v0046c1-001: Reuse the existing structure for a new variant instead of adding a parallel per-variant one
