@@ -203,8 +203,57 @@ def drop_repeats(main: list[dict], rulecheck: list[dict], confirm: bool = True) 
     return [f for k, f in enumerate(rulecheck) if k not in drop], cost
 
 
+SAME_AS_PROMPT = """Below, each numbered item is a code review finding (B) followed by findings on the same file
+from another, independent review of the same change (A1, A2, ...). For each item, answer which A raises the same
+problem as B (so B is a repeat of it), or null when none does. Answer with one ```json block:
+[{{"item": <n>, "same_as": <A number> | null}}, ...]
+
+{items}"""
+
+
+def merge_reviews(runs: list[list[dict]]) -> tuple[list[dict], float]:
+    """Merge the findings of several independent main reviews (deep review): a finding of a later run that
+    repeats one already kept adds to its "support" (how many reviews raised it), else it is kept with support 1.
+    Repeats are decided by one small call per later run ([review] dedupe_model, low effort) on the findings
+    that share a primary file with a kept one; when that call fails, every candidate is kept.
+
+    Returns:
+        (the merged findings, each with "support", the calls' cost).
+    """
+    kept = [{**f, "support": 1} for f in runs[0]] if runs else []
+    cost = 0.0
+    brief = lambda f: f"{f.get('title', '')}: {f.get('body', '')}"  # noqa: E731
+    for run in runs[1:]:
+        by_path: dict = {}
+        for k, f in enumerate(kept):
+            by_path.setdefault(_primary_path(f), []).append(k)
+        cand = [f for f in run if _primary_path(f) in by_path]
+        same: dict[int, int] = {}  # index in cand -> index in kept
+        if cand:
+            items = "\n\n".join(f"Item {n}:\nB: {brief(f)}\n" + "\n".join(
+                f"A{m}: {brief(kept[k])}" for m, k in enumerate(by_path[_primary_path(f)], 1))
+                for n, f in enumerate(cand, 1))
+            try:
+                r = llm.run(SAME_AS_PROMPT.format(items=items), "low", model=str(get("review", "dedupe_model")))
+                cost += r.get("cost") or 0.0
+                for x in llm.extract_json(r.get("text") or "") or []:
+                    n, m = int(x["item"]) - 1, x.get("same_as")
+                    ks = by_path[_primary_path(cand[n])] if 0 <= n < len(cand) else []
+                    if isinstance(m, int) and 1 <= m <= len(ks):
+                        same[n] = ks[m - 1]
+            except Exception:  # noqa: BLE001  a failed dedupe keeps every candidate: a repeat beats a loss
+                same = {}
+        hit = {id(f): same[n] for n, f in enumerate(cand) if n in same}
+        for f in run:
+            if id(f) in hit:
+                kept[hit[id(f)]]["support"] += 1
+            else:
+                kept.append({**f, "support": 1})
+    return kept, cost
+
+
 def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
-                 only: set[str] | None = None) -> dict:
+                 only: set[str] | None = None, deep: int = 1) -> dict:
     """Run `reviewer` (see parse_reviewer) in workspace `wt` for PR `raw`.
 
     Returns:
@@ -215,6 +264,8 @@ def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
         run's findings/error/cost, "cost" = both runs plus the dedupe call.
 
     `only`: with a rule-only reviewer (-ro), check only these rule ids of the book (vet uses it).
+    `deep`: run this many independent main reviews in parallel and merge them (merge_reviews); each main
+    finding's "support" says how many raised it, and the result has "deep". The rule check runs once.
     """
     version, rules, effort = parse_reviewer(reviewer.split("#")[0])
     if re.fullmatch(r"p[0-9a-f]{8}", version):
@@ -235,20 +286,27 @@ def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
             if "\nFinish with one JSON block" in prompt else prompt + sec
     meta = {"schema_version": SCHEMA_VERSION, "effort": effort, "version": version, "rules": rules,
             "reviewer": reviewer}
-    n, rc, ro = 1, rulecheck_of(reviewer) and bool(use), ruleonly_of(reviewer)
+    n, rc, ro = max(1, deep), rulecheck_of(reviewer) and bool(use), ruleonly_of(reviewer)
     tools = TOOLS
 
     def once() -> dict:
         return _parsed(llm.run(prompt, effort, cwd=str(wt), tools=tools))
 
-    def side_by_side(ok: list[dict]) -> dict:  # no merge call, ids made unique as "<run>.<id>"
+    def side_by_side(ok: list[dict]) -> dict:
+        """The runs' findings side by side, ids made unique as "<run>.<id>"; deep: main reviews merged first."""
+        if n > 1:  # deep review: the main reviews merged into one, then the rule check beside it
+            mains = [x for x in ok if x.get("kind") != "rulecheck"]
+            merged, mcost = merge_reviews([x["findings"] for x in mains])
+            ok = [{**mains[0], "findings": merged}] + [x for x in ok if x.get("kind") == "rulecheck"]
+        else:
+            mcost = 0.0
         main = [f for x in ok if x.get("kind") != "rulecheck" for f in x["findings"]]
-        cost, kept = 0.0, {}
+        cost, kept = mcost, {}
         for i, x in enumerate(ok):
             if x.get("kind") == "rulecheck":
                 kept[i], c = drop_repeats(main, x["findings"])
                 cost += c
-        fs = [{**f, "id": f"{i}.{f.get('id') or k}", "support": 1}
+        fs = [{**f, "id": f"{i}.{f.get('id') or k}", "support": f.get("support") or 1}
               for i, x in enumerate(ok, 1) for k, f in enumerate(kept.get(i - 1, x["findings"]), 1)]
         return {"findings": fs, "error": None, "raw": "", "cost": cost, "turns": 0, "denials": [], "usage": {}}
 
@@ -295,7 +353,7 @@ def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
         out["findings"] = [{**f, "support": 1} for f in out["findings"]]
     merge_cost = e.merge["cost"] if e.merge else 0.0
     usage = llm.add_usage(*(x.get("usage") for x in e.runs), e.merge.get("usage") if e.merge else None)
-    keep = {"parallel": n, "merged": e.merged, "merge_cost": merge_cost, "usage": usage,
+    keep = {"parallel": n, **({"deep": deep} if deep > 1 else {}), "merged": e.merged, "merge_cost": merge_cost, "usage": usage,
             "merge_error": None if e.merged or not e.merge else e.merge["error"],
             # raw kept per run so scripts/reparse_invalid.py can recover any of them
             "runs": [{k: x[k] for k in ("findings", "error", "raw", "cost", "turns", "kind", "verdicts", "usage", "stage", "model") if k in x}
@@ -494,8 +552,9 @@ def _parsed(r: dict, rulecheck: bool = False, checked: list[str] | None = None) 
 
 
 def review_pr(pr: int, commit: str | None = None, reviewer: str = DEFAULT_REVIEWER,
-              cfg: Config | None = None) -> dict:
+              cfg: Config | None = None, deep: int = 1) -> dict:
     """Review PR `pr` as it is now (or at `commit`). Read-only: nothing is posted to GitHub.
+    `deep` > 1: that many independent main reviews, merged (run_reviewer).
 
     Returns:
         run_reviewer's dict plus "pr", "title", "commit", "base".
@@ -506,7 +565,7 @@ def review_pr(pr: int, commit: str | None = None, reviewer: str = DEFAULT_REVIEW
         raise RuntimeError(f"lmreview needs {', '.join(missing)} on PATH (claude: logged in; gh: `gh auth login`)")
     raw = github.fetch_pr(pr)
     with live_workspace(cfg, raw, commit, reviewer_context(reviewer)) as (wt, c, base):
-        out = run_reviewer(wt, raw, reviewer)
+        out = run_reviewer(wt, raw, reviewer, deep=deep)
     from .state import book_label, book_seed
     return {"pr": pr, "title": raw["title"], "commit": c, "base": base, "repo": f"{github.REPO_OWNER}/{github.REPO_NAME}",
             "rules_label": book_label(parse_reviewer((out.get("reviewer") or reviewer).split("#")[0])[1]),
@@ -554,13 +613,20 @@ def to_markdown(r: dict) -> str:
             return f"Rule: `{rule}` (not in {book or 'any rulebook'})"
         return f"Rule: `{rule}` · when {x.get('when') or x.get('rule', '')}"
 
-    n = r.get("parallel") or 1
-    if n > 1:  # merged parallel review: within a severity, what more runs agree on comes first
+    n, deep = r.get("parallel") or 1, r.get("deep") or 0
+    if deep > 1:  # deep review: main findings say how many of the independent reviews raised them
+        fs.sort(key=lambda f: (SEVERITIES.index(f.severity), -(f.support or 1) if not (f.rule or f.rules) else 0))
+        head += [f"Deep review: {deep} independent main reviews merged; each of their findings shows how many "
+                 "raised it (more = more likely real). Rule-check findings are marked by their rule.", ""]
+    elif n > 1:  # merged parallel review: within a severity, what more runs agree on comes first
         fs.sort(key=lambda f: (SEVERITIES.index(f.severity), -(f.support or 1)))
         head += ["Main review and rule check side by side; each finding shows how many of them raised it.", ""]
 
     def item(f: Finding) -> list[str]:
-        found = f" · found by {f.support or 1}/{n} runs" if n > 1 else ""
+        if deep > 1:
+            found = "" if f.rule or f.rules else f" · found by {f.support or 1}/{deep} reviews"
+        else:
+            found = f" · found by {f.support or 1}/{n} runs" if n > 1 else ""
         out = [f"### [{f.severity}] {f.title}", f"*{f.scope}* · `{f.where()}`{found}", "", f.body, ""]
         for rule in f.rules or ([f.rule] if f.rule else []):
             out += [rule_line(rule), ""]

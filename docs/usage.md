@@ -49,6 +49,7 @@ lmreview review https://github.com/OWNER/NAME/pull/123   # review the PR's curre
 lmreview review 123 --repo OWNER/NAME                     # the same
 lmreview review 5876 --commit 1a2b3c4                     # this checkout's repository, a specific commit
 lmreview review 5876 --format json > r.json
+lmreview review 5876 --deep 5                             # deep review: 5 main reviews merged (~$3)
 ```
 
 - A review takes 5–15 minutes and costs about $0.70 of Claude usage (median; p90 $1.50), more for large PRs.
@@ -62,6 +63,10 @@ lmreview review 5876 --format json > r.json
   - the PR's discussion so far;
   - extra context a prompt declares (the LMCache prompts: the vLLM source the PR runs against).
 - **What it cannot do:** run shell commands, access the network, or read anything outside that snapshot (see `docs/agent_context.md`).
+- **Deep review** (`--deep N`, for large or risky PRs): N independent main reviews run in parallel and are
+  merged; each of their findings says how many of the N raised it ("found by 3/5 reviews"), so the ones most
+  reviews agree on come first. The rule check runs once. A single review misses a part of the serious problems
+  by chance, more reviews catch more of them; cost and findings grow about N times the main review's.
 - `--reviewer` selects a reviewer version. The default is the version that has been validated; you normally don't set it.
 
 ### Treat it as a first round
@@ -89,6 +94,8 @@ lmreview watch start                          # every 10 minutes, in the backgro
   rules are kept in `<home>/state/sources.json`, so a review can still link a rule to where it was learned.
 - **Settings.** `<home>/config.toml` on top of `lmreview/config.toml`: `[project]` (name, description, source
   file types), `[dataset]` (main branch, the date from which PRs are collected and learned from).
+- **Deep review.** A PR labeled `lmreview-deep` gets a deep review (`--deep-label`, `--deep N`, default 5;
+  `--deep-label ''` turns it off). A head already reviewed normally is reviewed again once the label is added.
 - **Posting.** A GitHub review per PR head: a summary and an inline comment per finding, each saying whether it
   rests on a team rule or is general review. `watch retract OWNER/NAME PR` takes one back (GitHub cannot delete
   a submitted review); `watch repost` posts a saved one again in the current format.

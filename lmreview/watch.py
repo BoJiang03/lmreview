@@ -59,6 +59,7 @@ SOURCE_GLOBS = ["*.py", "*.pyi", "*.c", "*.cc", "*.cpp", "*.cu", "*.cuh", "*.h",
                 "*.kt", "*.scala", "*.js", "*.jsx", "*.ts", "*.tsx", "*.mjs", "*.rb", "*.php", "*.cs", "*.swift",
                 "*.m", "*.sh", "*.sql", "*.proto", "*.md", "*.rst", "*.toml", "*.yaml", "*.yml", "*.json"]
 DEFAULTS = {"review": True, "learn": True, "post": False, "drafts": False, "settle_hours": 24.0,
+            "deep_label": "lmreview-deep", "deep": 5,  # a PR with this label gets a deep review (None: never)
             "max_reviews": 5, "max_learn": 3, "round_cost": None,
             "review_since": None,  # ISO time: open PRs last updated before it are not reviewed (a backlog)
             "book_repo": None}     # owner/name of a public repository to publish the rulebook to (branch BOOK_BRANCH),
@@ -71,7 +72,8 @@ query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: 100, after: $after, orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
-      nodes { number title isDraft headRefOid updatedAt baseRefName author { login __typename } }
+      nodes { number title isDraft headRefOid updatedAt baseRefName author { login __typename }
+              labels(first: 30) { nodes { name } } }
     }
   }
 }"""
@@ -368,21 +370,32 @@ def to_review(w: dict, prs: list[dict]) -> list[dict]:
         if s.get("review_since") and pr["updatedAt"] < s["review_since"]:
             continue
         r = w["reviewed"].get(str(pr["number"])) or {}
-        if r.get("commit") == pr["headRefOid"] and (r.get("ok") or r.get("fails", 0) >= MAX_FAILS):
+        if r.get("commit") == pr["headRefOid"] and (r.get("ok") or r.get("fails", 0) >= MAX_FAILS) \
+                and (r.get("deep") or not deep_of(s, pr) or not r.get("ok")):  # labeled later: deep review again
             continue
         out.append(pr)
     return sorted(out, key=lambda p: p["updatedAt"])
 
 
+def deep_of(s: dict, pr: dict) -> int:
+    """How many main reviews `pr` gets: settings' "deep" when it carries the "deep_label" label, else 0 (normal)."""
+    names = {x.get("name") for x in ((pr.get("labels") or {}).get("nodes") or [])}
+    return int(s.get("deep") or 0) if s.get("deep_label") and s["deep_label"] in names else 0
+
+
 def review_one(home: pathlib.Path, w: dict, pr: dict, post: bool) -> str:
-    """Review the head of `pr`, keep it in reviews/, post it if `post`; records the result in `w`."""
+    """Review the head of `pr` (a deep review if it is labeled so, deep_of), keep it in reviews/, post it if
+    `post`; records the result in `w`."""
     n, c = pr["number"], pr["headRefOid"]
-    out = home / "reviews" / f"{n}-{c[:8]}"
+    deep = deep_of(w["settings"], pr)
+    out = home / "reviews" / (f"{n}-{c[:8]}" + ("-deep" if deep > 1 else ""))
     out.parent.mkdir(exist_ok=True)
-    code, log = lmreview(home, w["repo"], ["review", str(n), "--commit", c, "--out", str(out)], f"review-{n}")
+    code, log = lmreview(home, w["repo"], ["review", str(n), "--commit", c, "--out", str(out)]
+                         + (["--deep", str(deep)] if deep > 1 else []), f"review-{n}")
     prev = w["reviewed"].get(str(n)) or {}
     fails = prev.get("fails", 0) if prev.get("commit") == c else 0
-    rec = {"commit": c, "at": _iso(_now()), "ok": code == 0 and out.with_suffix(".json").exists()}
+    rec = {"commit": c, "at": _iso(_now()), "ok": code == 0 and out.with_suffix(".json").exists(),
+           **({"deep": deep} if deep > 1 else {})}
     if not rec["ok"]:
         w["reviewed"][str(n)] = {**rec, "fails": fails + 1, "error": log.strip().splitlines()[-1:] or [""]}
         return f"#{n} {c[:8]}: review FAILED ({fails + 1}/{MAX_FAILS}), see {home / 'logs'}"
