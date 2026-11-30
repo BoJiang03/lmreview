@@ -169,8 +169,8 @@ SAME_PROMPT = """Below are pairs of code review findings on the same pull reques
 findings A of another review on the same file (or on the PR as a whole). For each pair, answer whether B
 raises the same problem as one of the A findings, in other words or at another place of that file (so B
 can be dropped as a repeat), or a different problem (also when it falls under the same team rule or is
-about the same code). Answer with one ```json block:
-[{{"pair": <n>, "same": true | false}}, ...]
+about the same code). Answer with one ```json block, "a" being the number of the A finding B repeats:
+[{{"pair": <n>, "same": true | false, "a": <k or null>}}, ...]
 
 {pairs}"""
 
@@ -181,6 +181,8 @@ def drop_repeats(main: list[dict], rulecheck: list[dict], confirm: bool = True) 
     findings on its primary file or on no file. With `confirm`, one small tool-less call ([review]
     dedupe_model, low effort) checks the candidates and keeps those that raise a different problem; on
     failure every candidate is kept. Without `confirm` only the same rule on the same file is a repeat.
+    A main finding repeated by a more severe rule-check one takes its severity (in place: `main`'s dicts),
+    so dropping the repeat never lowers how severe the problem is rated.
 
     Returns:
         (the rule-check findings kept, the call's cost).
@@ -196,15 +198,28 @@ def drop_repeats(main: list[dict], rulecheck: list[dict], confirm: bool = True) 
     drop, cost = {k for k, _, _ in cand}, 0.0
     if confirm:
         brief = lambda f: f"{f.get('title', '')}: {str(f.get('body', ''))[:600]}"  # noqa: E731
-        pairs = "\n\n".join(f"Pair {n}:\n" + "\n".join(f"A: {brief(g)}" for g in a) + f"\nB: {brief(f)}"
-                             for n, (_, f, a) in enumerate(cand, 1))
+        pairs = "\n\n".join(f"Pair {n}:\n" + "\n".join(f"A{j}: {brief(g)}" for j, g in enumerate(a, 1))
+                             + f"\nB: {brief(f)}" for n, (_, f, a) in enumerate(cand, 1))
         r = llm.run(SAME_PROMPT.format(pairs=pairs), "low", model=str(get("review", "dedupe_model")))
         cost = r.get("cost") or 0.0
         try:
-            same = {int(x["pair"]) for x in llm.extract_json(r.get("text") or "") if x.get("same") is True}
-            drop = {k for n, (k, _, _) in enumerate(cand, 1) if n in same}
+            same = {int(x["pair"]): x.get("a") for x in llm.extract_json(r.get("text") or "") if x.get("same") is True}
+            drop, match = set(), {}
+            for n, (k, f, a) in enumerate(cand, 1):
+                if n in same:
+                    drop.add(k)
+                    j = same[n]
+                    # which A it repeats; unsaid: the only one, else every one (rating up beats rating down)
+                    match[k] = [a[int(j) - 1]] if isinstance(j, int) and 1 <= j <= len(a) else a
         except (ValueError, TypeError, KeyError):
-            drop = set()
+            drop, match = set(), {}
+    else:
+        match = {k: a for k, _, a in cand}
+    rank = lambda f: SEVERITIES.index(f["severity"]) if f.get("severity") in SEVERITIES else 9  # noqa: E731
+    for k in drop:
+        for g in match.get(k, []):
+            if rank(rulecheck[k]) < rank(g):
+                g["severity"] = rulecheck[k]["severity"]
     return [f for k, f in enumerate(rulecheck) if k not in drop], cost
 
 
@@ -415,7 +430,7 @@ def deep_review(once: Callable[[], dict], rulecheck: Callable[[], dict] | None, 
     cost = mcost
     if rcr and rcr["findings"] is not None:
         try:
-            kept, c = drop_repeats(merged, rcr["findings"])
+            kept, c = drop_repeats(fs, rcr["findings"])
         except Exception:  # noqa: BLE001  the paid reviews must not be lost to the dedupe call
             kept, c = rcr["findings"], 0.0
         cost += c

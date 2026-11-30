@@ -238,6 +238,18 @@ def test_watch_failures_and_relabel() -> None:
         finally:
             watch.save, hf.post = old
 
+def test_drop_repeats_keeps_the_higher_severity() -> None:
+    """A rule-check repeat of a main finding on the same file is dropped and lends its higher severity."""
+    main = [F("f1", "x.py", 1, "minor", "a"), F("f2", "x.py", 9, "nit", "b"), F("f3", "y.py", 1, "nit", "c")]
+    rc = [F("r1", "x.py", 3, "major", "a again"), F("r2", "x.py", 4, "minor", "new"), F("r3", "z.py", 1, "major")]
+    old = rv.llm.run
+    rv.llm.run = lambda prompt, effort, **kw: reply([{"pair": 1, "same": True, "a": 1}, {"pair": 2, "same": False}])
+    try:
+        kept, _ = rv.drop_repeats(main, rc)
+    finally:
+        rv.llm.run = old
+    assert [f["id"] for f in kept] == ["r2", "r3"] and [f["severity"] for f in main] == ["major", "nit", "nit"]
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):
