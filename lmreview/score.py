@@ -105,11 +105,6 @@ def load_gold(cfg: Config) -> tuple[dict, dict]:
     return ss, cm | point_comments(cfg, cm)
 
 
-def hkey(s: dict, h: dict) -> int | str:
-    """The point key of judge entry `h` of score `s` (older scores: the comment id)."""
-    return h["key"] if "key" in h else int(s["gold_ids"][h["id"]])
-
-
 def score_one(cfg: Config, run: dict, sample: dict, gold: list[dict], out: pathlib.Path,
               effort: str) -> dict:
     """Grade one sample's run inside the same workspace the reviewer saw; cached on disk.
@@ -190,12 +185,6 @@ def score_one(cfg: Config, run: dict, sample: dict, gold: list[dict], out: pathl
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(res, indent=1))
     return res
-
-
-def refuted(a: dict) -> bool:
-    """Whether judge entry `a` (an AI finding) counts as wrong for its rule: both the judge and the second
-    opinion found it wrong (older scores: the judge alone)."""
-    return a["refuted"] if "refuted" in a else a.get("valid") is False
 
 
 def _fmt_human(i: int, c: dict) -> str:

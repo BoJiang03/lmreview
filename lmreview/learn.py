@@ -117,14 +117,14 @@ def judge(split: str = "train", prs: set[int] | None = None, max_cost: float = 1
         judged, cost = judge_runs(cfg, rv, prs, split, max_cost)
         st.cost = cost
         rows, n = ledger(), {"covered": 0, "to_distill": 0, "resolved": 0, "no_gt": 0}
-        from .score import WANT, hkey, load_gold
+        from .score import WANT, load_gold
         _, cm = load_gold(cfg)
         for run, s in judged:
             hs = [h for h in s["human"] if h["type"] in WANT]
             if not hs:
                 n["no_gt"] += 1
             for h in hs:
-                c = hkey(s, h)  # a point: the comment id, or "<comment id>:<k>" in a comment of several points
+                c = h["key"]  # a point: the comment id, or "<comment id>:<k>" in a comment of several points
                 r = rows.get(c) or rows.get(cid_of(c))  # a row filed before comments were split covers its points
                 if r is None:
                     status_ = "covered" if h["matched_ai"] else "to_distill"
@@ -409,7 +409,6 @@ def _record_compress(c: dict, cand: list[dict], J: dict, cfg: Config) -> str:
     and count refuted findings citing the new entries in vet's runs (recorded, not a gate).
     Returns a one-line summary."""
     from .schema import cites
-    from .score import refuted
     stage = c.get("stage", "merge")
     if stage == "merge":
         groups, rows = compress_undone(c["name"], {r["id"] for r in load_book(vname(c["parent"]))}, cand, J, cfg)
@@ -430,7 +429,7 @@ def _record_compress(c: dict, cand: list[dict], J: dict, cfg: Config) -> str:
             for x in json.loads(f.read_text()).get("findings") or []:
                 a = verdict.get(x["id"])
                 if a and cites(x) & new:
-                    bad += refuted(a)
+                    bad += a["refuted"]
                     valid += a.get("valid") is True
     return (f"compress {stage}: {len(groups) - len(rows)} of {len(groups)} kept; findings citing the new entries in "
             f"vet's runs: {valid} valid, {bad} refuted")
@@ -788,7 +787,7 @@ def pick_samples(prs: list[int | str], cfg: Config | None = None) -> list[str]:
     Returns:
         "PR:commit8" specs, in the given order.
     """
-    from .score import hkey, load_gold
+    from .score import load_gold
     cfg = cfg or Config()
     ss, _ = load_gold(cfg)
     rows, out = ledger(), []
@@ -807,7 +806,7 @@ def pick_samples(prs: list[int | str], cfg: Config | None = None) -> list[str]:
                 judged = True
                 sc = json.loads(f.read_text())
                 sc["gold_ids"] = sc.get("gold_ids") or s["gold_ids"]
-                missed |= {hkey(sc, h) for h in sc.get("human") or []
+                missed |= {h["key"] for h in sc.get("human") or []
                            if h.get("type") in ("change_request", "nit") and not h.get("matched_ai")
                            and isinstance(h.get("id"), int) and h["id"] < len(sc["gold_ids"])}
             # still open: not in the ledger yet, or there and waiting to be distilled

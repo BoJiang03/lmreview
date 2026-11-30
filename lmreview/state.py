@@ -297,13 +297,12 @@ def outcomes() -> dict[str, dict[str, list[str]]]:
 def record_outcomes(rv: str, judged: list) -> dict[str, int]:
     """Add the outcomes of the judged runs `judged` ([(run, score)]) of reviewer `rv` to outcomes()."""
     from .schema import cites
-    from .score import refuted
     rec, n = outcomes(), {"helpful": 0, "harmful": 0}
     for run, sc in judged:
         verdict = {a["id"]: a for a in sc.get("ai") or []}
         for x in run.get("findings") or []:
             a = verdict.get(x["id"])
-            kind = None if a is None else "harmful" if refuted(a) else "helpful" if a.get("valid") is True else None
+            kind = None if a is None else "harmful" if a["refuted"] else "helpful" if a.get("valid") is True else None
             if not kind:
                 continue  # unsure, or one call against it: not evidence either way
             key = f"{rv} {run['pr']}@{run['commit'][:8]} {x['id']}"

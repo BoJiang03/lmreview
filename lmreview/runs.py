@@ -147,7 +147,7 @@ def _one(cfg: Config, d: pathlib.Path, name: str, comment: int | str, cites: set
     """Whether the run in dir `d` on sample file `name` matches `comment`; None if it has no judged
     result covering the comment (no run, a failed run, not judged, or judged for other comments only)."""
     from .schema import cites as finding_rules
-    from .score import JUDGE, hkey
+    from .score import JUDGE
     f = d / name
     if not f.exists():
         return None
@@ -160,7 +160,7 @@ def _one(cfg: Config, d: pathlib.Path, name: str, comment: int | str, cites: set
     s = json.loads(sp.read_text())
     if s.get("judge", "j1") != JUDGE:
         return None
-    mine = [h for h in s.get("human") or [] if comment in (hkey(s, h), cid_of(hkey(s, h)))]
+    mine = [h for h in s.get("human") or [] if comment in (h["key"], cid_of(h["key"]))]
     if not mine:
         return None
     ok = None if cites is None else {x["id"] for x in run["findings"] if finding_rules(x) & cites}

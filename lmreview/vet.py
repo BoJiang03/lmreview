@@ -59,7 +59,7 @@ from .progress import note
 from .reviewer import load_rules, parse_reviewer, reviewer_context, ruleonly_of, run_reviewer
 from .runs import cached as is_cached, run_dir, run_models, save_run
 from .schema import cites as finding_rules
-from .score import hkey, load_gold, refuted, REPORTS, score_one
+from .score import load_gold, REPORTS, score_one
 from .workspace import cached_pr, sample_workspace
 
 SIDE_PER_ENTRY = int(get("vet", "side_per_entry"))  # side effects: source comments replayed per affected entry (`--all`: every one)
@@ -697,10 +697,10 @@ def replay_cases(book: str, cases: list[tuple[str, dict]], reps: int, max_cost: 
             gold = res["score"]["gold_ids"]
             # point keys, plus their comment: a target filed before comments were split is hit by any point
             hit = {x for h in res["score"]["human"] if cites & set(h.get("matched_ai") or [])
-                   for x in (hkey(res["score"], h), cid_of(hkey(res["score"], h)))}
+                   for x in (h["key"], cid_of(h["key"]))}
             hit_any = {x for h in res["score"]["human"] if h.get("matched_ai")
-                       for x in (hkey(res["score"], h), cid_of(hkey(res["score"], h)))}
-            invalid = {a["id"] for a in res["score"].get("ai") or [] if refuted(a)}
+                       for x in (h["key"], cid_of(h["key"]))}
+            invalid = {a["id"] for a in res["score"].get("ai") or [] if a["refuted"]}
             bads.append(len(cites & invalid))
             run = res["run"]  # the rule check's own verdict on the entry: why it did or did not fire
             verdicts += [{k2: v.get(k2) for k2 in ("applies", "violated", "why")}

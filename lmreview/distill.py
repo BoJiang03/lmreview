@@ -41,7 +41,7 @@ from .schema import cites as finding_rules
 from .annotate import cid_of, norm
 from .state import book_path, load_book
 from .progress import note
-from .score import load_gold, refuted
+from .score import load_gold
 
 BATCH = 30          # comments per attribution / coverage call
 WRITE_BATCH = 25    # findings per write call (each call sees the whole rulebook)
@@ -1751,7 +1751,7 @@ def failure_signals(rules: list[dict], cfg: Config, per_rule: int = 3, reviewer:
             if not sp.exists():
                 continue
             bad = {a["id"]: (a.get("second") or {}).get("why") or a.get("why")
-                   for a in json.loads(sp.read_text()).get("ai") or [] if refuted(a)}
+                   for a in json.loads(sp.read_text()).get("ai") or [] if a["refuted"]}
             run = json.loads(f.read_text())
             if prs and run["pr"] not in prs:
                 continue
