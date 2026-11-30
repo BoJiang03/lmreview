@@ -40,7 +40,6 @@ from typing import Iterator
 
 from .config import Config, get, PROMPTS, settings
 from .annotate import TIERS, entry_severity, severities, tier
-from .progress import note, step
 
 STATE = pathlib.Path(os.environ.get("LMREVIEW_STATE") or get("paths", "state")
                      or pathlib.Path(__file__).resolve().parent / "state")

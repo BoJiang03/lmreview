@@ -206,7 +206,6 @@ def judge_runs(cfg: Config, reviewer: str, prs: set[int] | None, split: str, max
     Returns:
         ([(run, score)], cost).
     """
-    from .progress import note
     from .runs import run_dir
     ss, cm = load_gold(cfg)
     out, cost = [], 0.0

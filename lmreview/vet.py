@@ -694,7 +694,6 @@ def replay_cases(book: str, cases: list[tuple[str, dict]], reps: int, max_cost: 
                 flags.append(None)  # not run (cost cap) or unparsable output
                 continue
             cites = {f["id"] for f in res["run"]["findings"] if finding_rules(f) & set(ok_ids)}
-            gold = res["score"]["gold_ids"]
             # point keys, plus their comment: a target filed before comments were split is hit by any point
             hit = {x for h in res["score"]["human"] if cites & set(h.get("matched_ai") or [])
                    for x in (h["key"], cid_of(h["key"]))}

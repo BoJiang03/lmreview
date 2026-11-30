@@ -29,7 +29,6 @@ EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 def _review_target(a: argparse.Namespace, argv: list[str] | None) -> int:
     """The PR number of `review`. When the PR (a link, or --repo) belongs to another repository than this
     state's, rerun the command in that repository's `watch` home (its own book, prompts and clone) and exit."""
-    import os
     import re
     import subprocess
     from . import github

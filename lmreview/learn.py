@@ -5,7 +5,6 @@ on some samples. Each step is a command of `lmreview` (cli.py)."""
 from __future__ import annotations
 
 import json
-import re
 from typing import Callable
 
 from .annotate import TIERS, cid_of, norm, severities, tier
