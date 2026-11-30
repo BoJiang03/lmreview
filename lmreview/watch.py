@@ -76,7 +76,7 @@ DEFAULTS = {"review": True, "learn": True, "post": False, "drafts": False, "sett
 BOOK_BRANCH = "rulebooks"
 ASK_LABEL = "lmreview-review"  # a PR labeled so is reviewed in the next cycle (the label is then removed)
 ASK_CMD = re.compile(r"\s*/lmreview\s+(review|deep)\b")  # a comment asking for a review now
-WRITERS = {"OWNER", "MEMBER", "COLLABORATOR"}  # whose commands count (authorAssociation)
+MAINTAINERS = {"admin", "maintain"}  # whose asks count (their role on the repository): not authors with write access
 MAX_FAILS = 3  # review attempts on one head before it is skipped until the PR is pushed again
 
 OPEN_Q = """
@@ -87,7 +87,9 @@ query($owner: String!, $name: String!, $after: String) {
       nodes { number title isDraft headRefOid createdAt updatedAt baseRefName author { login __typename }
               labels(first: 30) { nodes { name } }
               commits(last: 1) { nodes { commit { committedDate } } }
-              comments(last: 30) { nodes { databaseId body createdAt authorAssociation author { login } } } }
+              comments(last: 30) { nodes { databaseId body createdAt authorAssociation author { login } } }
+              timelineItems(last: 20, itemTypes: [LABELED_EVENT]) {
+                nodes { ... on LabeledEvent { createdAt label { name } actor { login } } } } }
     }
   }
 }"""
@@ -436,9 +438,26 @@ def labels_of(pr: dict) -> set[str]:
     return {x.get("name") for x in ((pr.get("labels") or {}).get("nodes") or [])}
 
 
+_ROLES: dict[tuple[str, str], tuple[float, str]] = {}
+
+
+def role(repo: str, login: str) -> str:
+    """`login`'s role on `repo` (admin | maintain | write | triage | read | none), cached for an hour."""
+    k, now = (repo, login), time.time()
+    if k not in _ROLES or now - _ROLES[k][0] > 3600:
+        p = subprocess.run(["gh", "api", f"repos/{repo}/collaborators/{login}/permission", "-q", ".role_name"],
+                           capture_output=True, text=True)
+        _ROLES[k] = (now, p.stdout.strip() if p.returncode == 0 else "none")
+    return _ROLES[k][1]
+
+
+def maintainer(w: dict, login: str | None) -> bool:
+    return bool(login) and role(w["repo"], login) in MAINTAINERS
+
+
 def asks(w: dict, pr: dict) -> tuple[str | None, list[int], bool]:
-    """What people asked of `pr` since the repository was added: a `/lmreview review|deep` comment by someone
-    with write access not handled yet, or the ASK_LABEL label.
+    """What maintainers asked of `pr` since the repository was added: a `/lmreview review|deep` comment not
+    handled yet, or the ASK_LABEL label added by one (an author asking for their own reviews would spend at will).
 
     Returns:
         (None | "review" | "deep", the ids of the comments asking, whether the label asks).
@@ -447,12 +466,13 @@ def asks(w: dict, pr: dict) -> tuple[str | None, list[int], bool]:
     kind, ids = None, []
     for c in ((pr.get("comments") or {}).get("nodes") or []):
         m = ASK_CMD.match(c.get("body") or "")
-        if not m or c.get("authorAssociation") not in WRITERS or c.get("databaseId") in done \
-                or (c.get("createdAt") or "") < w.get("added", ""):
+        if not m or c.get("databaseId") in done or (c.get("createdAt") or "") < w.get("added", "") \
+                or not maintainer(w, (c.get("author") or {}).get("login")):
             continue
         ids.append(c["databaseId"])
         kind = "deep" if m[1] == "deep" or kind == "deep" else "review"
-    label = ASK_LABEL in labels_of(pr)
+    by = [e for e in ((pr.get("timelineItems") or {}).get("nodes") or []) if (e.get("label") or {}).get("name") == ASK_LABEL]
+    label = ASK_LABEL in labels_of(pr) and bool(by) and maintainer(w, (by[-1].get("actor") or {}).get("login"))
     return kind or ("review" if label else None), ids, label
 
 

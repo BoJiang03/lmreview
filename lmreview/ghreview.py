@@ -246,8 +246,8 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
              + "Each finding says what it rests on: a team rule (learned from this team's past reviews) or "
                "general review (the reviewer's own judgement). "
              + f"Reviewer {r.get('reviewer', '')} · ${float(r.get('cost') or 0):.2f}<br>"
-             + f"This review is of commit `{commit[:10]}`; a new push gets a follow-up review. Someone with write "
-               "access can comment `/lmreview review` (or `/lmreview deep`) to ask for one now.</sub>"]
+             + f"This review is of commit `{commit[:10]}`; a new push gets a follow-up review. A maintainer "
+               "can comment `/lmreview review` (or `/lmreview deep`) to ask for one now.</sub>"]
     return {"commit_id": commit, "event": "COMMENT", "body": "\n".join(body), "comments": comments,
             "file_comments": on_file, "refs": {f.id: f.title for f in fs}}
 

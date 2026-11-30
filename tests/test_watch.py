@@ -539,23 +539,33 @@ def test_reviews_run_at_once() -> None:
     assert sorted(saved["reviewed"]) == ["1", "2", "3", "4"] and saved["spent"]["review"] == 2.0
 
 
-def comment(i: int, body: str, assoc: str = "COLLABORATOR", at: str = "2026-11-26T00:00:00Z") -> dict:
-    return {"databaseId": i, "body": body, "createdAt": at, "authorAssociation": assoc, "author": {"login": "bob"}}
+ROLES = {"bob": "maintain", "ann": "admin", "carol": "write", "dave": "triage"}
+watch.role = lambda repo, login: ROLES.get(login, "none")  # no GitHub
+
+
+def comment(i: int, body: str, who: str = "bob", at: str = "2026-11-26T00:00:00Z") -> dict:
+    return {"databaseId": i, "body": body, "createdAt": at, "authorAssociation": "COLLABORATOR", "author": {"login": who}}
+
+
+def labeled(who: str) -> dict:
+    """The ASK_LABEL on a PR, added by `who`."""
+    return {"labels": {"nodes": [{"name": watch.ASK_LABEL}]},
+            "timelineItems": {"nodes": [{"label": {"name": watch.ASK_LABEL}, "actor": {"login": who}}]}}
 
 
 def test_asks() -> None:
-    """A /lmreview command counts from someone with write access, once, and only since the repository was
-    added; the label asks too; `deep` wins."""
+    """A /lmreview command counts from a maintainer (admin / maintain, not an author with write access), once,
+    and only since the repository was added; the label asks too when a maintainer added it; `deep` wins."""
     _, w = new_home()
     p = pr(1, "a" * 40) | {"comments": {"nodes": [
-        comment(10, "/lmreview review please"), comment(11, "/lmreview review", assoc="NONE"),
+        comment(10, "/lmreview review please"), comment(11, "/lmreview review", who="carol"),
         comment(12, "/lmreview deep", at="2026-11-01T00:00:00Z"), comment(13, "see /lmreview review"),
         comment(14, "  /lmreview deep\nthanks")]}}
     assert watch.asks(w, p) == ("deep", [10, 14], False)
     w["reviewed"]["1"] = {"asks_done": [10, 14]}
     assert watch.asks(w, p) == (None, [], False)
-    labeled = pr(2, "b" * 40) | {"labels": {"nodes": [{"name": watch.ASK_LABEL}]}}
-    assert watch.asks(w, labeled) == ("review", [], True)
+    assert watch.asks(w, pr(2, "b" * 40) | labeled("ann")) == ("review", [], True)
+    assert watch.asks(w, pr(2, "b" * 40) | labeled("dave")) == (None, [], False)  # triage can label: not enough
     assert watch.deep_of(w["settings"], {"asked": "deep"}) == 5
 
 
@@ -663,7 +673,7 @@ def test_quiet() -> None:
     head = lambda t: {"commits": {"nodes": [{"commit": {"committedDate": t}}]}}  # noqa: E731
     busy = pr(1, "1" * 40) | head("2026-11-27T11:50:00Z")          # 10 min before NOW
     calm = pr(2, "2" * 40) | head("2026-11-27T11:00:00Z")          # 60 min before NOW
-    asked = pr(3, "3" * 40) | head("2026-11-27T11:55:00Z") | {"labels": {"nodes": [{"name": watch.ASK_LABEL}]}}
+    asked = pr(3, "3" * 40) | head("2026-11-27T11:55:00Z") | labeled("bob")
     a, auto, waiting = watch.due(w, [busy, calm, asked], NOW)
     assert ([p["number"] for p in a], [p["number"] for p in auto], [p["number"] for p in waiting]) == ([3], [2], [1])
     assert watch.backlog(w, [busy], NOW) == "backlog: none (1 waiting to be quiet)"

@@ -113,7 +113,7 @@ lmreview watch start                          # every 10 minutes, in the backgro
 - **Waiting for a quiet PR.** A cycle reviews a head only once the PR has had no new commit for `--quiet-minutes`
   (default 30): an author still pushing gets one review of where they stop, not one per push. An asked review
   (below) does not wait.
-- **Asking for a review.** Someone with write access comments `/lmreview review` (or `/lmreview deep`) on a PR, or
+- **Asking for a review.** A maintainer (admin or maintain role; not a PR author with only write access) comments `/lmreview review` (or `/lmreview deep`) on a PR, or
   labels it `lmreview-review`: the next cycle reviews its head first, even a head already reviewed or a PR already
   handed to people. The watcher answers the comment with an 👀 reaction and removes the label. A command counts once.
 - **Status on the commit.** Each reviewed head gets a commit status `lmreview` next to the PR's checks: pending while
