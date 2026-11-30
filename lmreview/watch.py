@@ -61,7 +61,10 @@ SOURCE_GLOBS = ["*.py", "*.pyi", "*.c", "*.cc", "*.cpp", "*.cu", "*.cuh", "*.h",
                 "*.m", "*.sh", "*.sql", "*.proto", "*.md", "*.rst", "*.toml", "*.yaml", "*.yml", "*.json"]
 DEFAULTS = {"review": True, "learn": True, "post": False, "drafts": False, "settle_hours": 24.0,
             "deep_label": "lmreview-deep", "deep": 5,  # a PR with this label gets a deep review (None: never)
-            "max_reviews": 5,  # reviews started per cycle, all at once (each a separate process)
+            "max_reviews": 10,  # reviews started per cycle, all at once (each a separate process)
+            # a cycle reviews a head only once the PR has been quiet this long (no new commit): an author still
+            # pushing gets one review of where they stop, not one per push. Asked reviews do not wait
+            "quiet_minutes": 30,
             "max_learn": 3, "round_cost": None,
             # stopping (handoff.py): rounds before a PR still holding a blocker/major goes to people (0: never)
             "max_rounds": 5,
@@ -476,21 +479,42 @@ def ack(w: dict, pr: dict) -> None:
         ghreview.api("DELETE", f"repos/{w['repo']}/issues/{pr['number']}/labels/{ASK_LABEL}")
 
 
+def head_time(pr: dict) -> str:
+    """When the PR's head commit was committed (its committer date: a rebase or amend renews it), else when
+    the PR was created."""
+    c = ((pr.get("commits") or {}).get("nodes") or [{}])[-1].get("commit") or {}
+    return c.get("committedDate") or pr["createdAt"]
+
+
+def quiet(w: dict, pr: dict, now: dt.datetime | None = None) -> bool:
+    """Whether `pr` has had no new commit for the settings' "quiet_minutes"."""
+    m = float(w["settings"].get("quiet_minutes") or 0)
+    return (now or _now()) - _parse(head_time(pr)) >= dt.timedelta(minutes=m)
+
+
+def due(w: dict, prs: list[dict], now: dt.datetime | None = None) -> tuple[list[dict], list[dict], list[dict]]:
+    """What a cycle reviews, in order: (asked by people, then the settings' range of PRs that are quiet; the
+    PRs in range still waiting to be quiet)."""
+    s = w["settings"]
+    asked = asked_prs(w, prs)
+    rest = [p for p in pick_prs(w, prs, lo=s["review_from"], hi=s["review_to"])
+            if p["number"] not in {a["number"] for a in asked}]
+    return asked, [p for p in rest if quiet(w, p, now)], [p for p in rest if not quiet(w, p, now)]
+
+
 def backlog(w: dict, prs: list[dict], now: dt.datetime | None = None) -> str:
     """One line: the heads waiting for a review (asked by people, to confirm), the longest wait, and how long
     the cycles would take to clear them (from the recent cycles' pace)."""
     s = w["settings"]
-    asked = asked_prs(w, prs)
-    auto = [p for p in pick_prs(w, prs, lo=s["review_from"], hi=s["review_to"])
-            if p["number"] not in {a["number"] for a in asked}]
+    asked, auto, busy = due(w, prs, now)
     todo = asked + auto
     if not todo:
-        return "backlog: none"
+        return "backlog: none" + (f" ({len(busy)} waiting to be quiet)" if busy else "")
     conf = sum((w["reviewed"].get(str(p["number"])) or {}).get("pending") == "confirm" for p in auto)
     now = now or _now()
-    def since(p: dict) -> dt.datetime:
-        c = ((p.get("commits") or {}).get("nodes") or [{}])[-1].get("commit") or {}
-        return _parse(max(p["createdAt"], c.get("committedDate") or "", w.get("added") or ""))  # waiting for us
+    def since(p: dict) -> dt.datetime:  # waiting for us: since the head, the repository's adding, or being quiet
+        q = _parse(head_time(p)) + (dt.timedelta(minutes=float(s.get("quiet_minutes") or 0)) if not p.get("asked") else dt.timedelta())
+        return max(q, _parse(p["createdAt"]), _parse(w.get("added") or p["createdAt"]))
     old = min(todo, key=since)
     wait = int((now - since(old)).total_seconds() // 60)
     starts = [_parse(x) for x in w.get("recent_cycles") or []]
@@ -500,7 +524,8 @@ def backlog(w: dict, prs: list[dict], now: dt.datetime | None = None) -> str:
         per = (starts[-1] - starts[0]).total_seconds() / (len(starts) - 1)
         eta = f" ≈ {cycles * per / 60:.0f} min"
     return (f"backlog: {len(todo)} heads ({len(asked)} asked by people, {conf} to confirm); oldest waiting "
-            f"{wait // 60}h{wait % 60:02d}m (#{old['number']}); at {s['max_reviews']}/cycle {cycles} cycle(s){eta}")
+            f"{wait // 60}h{wait % 60:02d}m (#{old['number']}); at {s['max_reviews']}/cycle {cycles} cycle(s){eta}"
+            + (f"; {len(busy)} more waiting to be quiet" if busy else ""))
 
 
 def _range_note(s: dict) -> str:
@@ -809,12 +834,12 @@ def cycle(home: pathlib.Path, dry_run: bool = False, now: dt.datetime | None = N
         s, repo, lines = w["settings"], w["repo"], []
         if s["review"]:
             prs = open_prs(repo)
-            asked = asked_prs(w, prs)
-            todo = asked + [p for p in pick_prs(w, prs, lo=s["review_from"], hi=s["review_to"])
-                            if p["number"] not in {a["number"] for a in asked}]
+            asked, auto, busy = due(w, prs, now)
+            todo = asked + auto
             drafts = sum(p["isDraft"] for p in prs) if not s["drafts"] else 0
             lines.append(f"review: {len(prs)} open PRs ({drafts} drafts, {sum(map(is_bot, prs))} by bots: skipped), "
                          f"{len(todo)} with an unreviewed head" + (f" ({len(asked)} asked by people)" if asked else "")
+                         + (f", {len(busy)} more waiting to be quiet {s['quiet_minutes']:g} min" if busy else "")
                          + _range_note(s) + (f", reviewing {min(len(todo), s['max_reviews'])} now" if todo else ""))
             now_ = todo[:s["max_reviews"]]
             if not dry_run:

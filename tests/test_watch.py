@@ -657,6 +657,19 @@ def test_submit_error_but_submitted() -> None:
     assert sum(1 for c, i in gh.calls if c[-3:-2] and "/events" in " ".join(c)) == 1, gh.calls
 
 
+def test_quiet() -> None:
+    """A PR still being pushed to waits until it has had no new commit for quiet_minutes; an asked one does not."""
+    _, w = new_home(quiet_minutes=30)
+    head = lambda t: {"commits": {"nodes": [{"commit": {"committedDate": t}}]}}  # noqa: E731
+    busy = pr(1, "1" * 40) | head("2026-11-27T11:50:00Z")          # 10 min before NOW
+    calm = pr(2, "2" * 40) | head("2026-11-27T11:00:00Z")          # 60 min before NOW
+    asked = pr(3, "3" * 40) | head("2026-11-27T11:55:00Z") | {"labels": {"nodes": [{"name": watch.ASK_LABEL}]}}
+    a, auto, waiting = watch.due(w, [busy, calm, asked], NOW)
+    assert ([p["number"] for p in a], [p["number"] for p in auto], [p["number"] for p in waiting]) == ([3], [2], [1])
+    assert watch.backlog(w, [busy], NOW) == "backlog: none (1 waiting to be quiet)"
+    assert watch.due(w, [busy], NOW + dt.timedelta(minutes=21))[1] != []
+
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):

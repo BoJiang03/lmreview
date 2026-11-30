@@ -92,10 +92,12 @@ LMR review <PR number or link> [--commit <sha>] --format json > <scratch>/lmrevi
 
 - "Review all the PRs of X": run `watch review X --dry-run` first and report the count and the estimate
   (count × $0.70–1.10). Then run `watch review X` (all at once), or `watch start` to spread the work over
-  cycles of `--max-reviews` PRs (default 5) every 10 minutes. Both skip heads already reviewed, drafts and bots.
+  cycles of `--max-reviews` PRs (default 10) every 10 minutes. Both skip heads already reviewed, drafts and bots.
 - On GitHub, someone with write access asks for a review now by commenting `/lmreview review` (or `/lmreview deep`)
   or adding the label `lmreview-review`; the next cycle (within about 10 minutes) takes it first. Each head shows
   a commit status `lmreview` (in progress / N blocker/major open / ready / needs a human).
+- A cycle reviews a head only after the PR has had no new commit for `--quiet-minutes` (default 30), so an author
+  still pushing is not reviewed on every push; asked reviews do not wait.
 - If the backlog in `watch status` grows, raise `--max-reviews` (more reviews at once, faster quota use).
 - A new push to a reviewed PR gets a follow-up review that tracks the earlier findings. After two clean
   rounds, an author dispute, or `--max-rounds` rounds, the PR is labeled `lmreview-ready` or

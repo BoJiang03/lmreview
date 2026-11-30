@@ -100,7 +100,7 @@ lmreview watch start                          # every 10 minutes, in the backgro
   time: `--from WHEN --to WHEN` (a date YYYY-MM-DD, an ISO time, or `now`; a `--to` date includes that day).
   - **Following** (the watcher): `watch set OWNER/NAME --from 2026-11-25` (no `--to`: new PRs keep coming in),
     then `watch start`. Each cycle (every 10 minutes) takes the oldest created first, up to `--max-reviews`
-    (default 5), all at once. `--from now` reviews only PRs opened from now on.
+    (default 10), all at once. `--from now` reviews only PRs opened from now on.
   - **Once** (now, then done): `watch review OWNER/NAME` with the same `--from/--to`, and `--oldest N` /
     `--newest N` (by creation time) or `--prs N ...`; `--again` also takes heads already reviewed, `--dry-run`
     lists them. It ignores the watcher's range, posts by the `post` setting, learns nothing, and waits for a
@@ -110,6 +110,9 @@ lmreview watch start                          # every 10 minutes, in the backgro
   blocker/major, when the author disputes one, or after `--max-rounds` (5) rounds: it is labeled
   `lmreview-ready` or `lmreview-needs-human` and not reviewed again on its own. `lmreview review N --prior
   REVIEW.json` runs a follow-up by hand. See docs/followup-review.md.
+- **Waiting for a quiet PR.** A cycle reviews a head only once the PR has had no new commit for `--quiet-minutes`
+  (default 30): an author still pushing gets one review of where they stop, not one per push. An asked review
+  (below) does not wait.
 - **Asking for a review.** Someone with write access comments `/lmreview review` (or `/lmreview deep`) on a PR, or
   labels it `lmreview-review`: the next cycle reviews its head first, even a head already reviewed or a PR already
   handed to people. The watcher answers the comment with an 👀 reaction and removes the label. A command counts once.

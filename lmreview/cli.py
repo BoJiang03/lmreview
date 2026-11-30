@@ -100,7 +100,9 @@ def main(argv: list[str] | None = None) -> None:
                         "head, or no human commented on it for this long (default 24)")
         p_.add_argument("--deep-label", help="a PR with this label gets a deep review (default lmreview-deep; '' = off)")
         p_.add_argument("--deep", type=int, help="main reviews of a deep review (default 5)")
-        p_.add_argument("--max-reviews", type=int, help="reviews per cycle per repository, run at once (default 5)")
+        p_.add_argument("--max-reviews", type=int, help="reviews per cycle per repository, run at once (default 10)")
+        p_.add_argument("--quiet-minutes", type=float, help="review a head only once the PR has had no new commit "
+                        "for this long (default 30; asked reviews do not wait)")
         p_.add_argument("--max-rounds", type=int, help="rounds (new PR diffs) before a PR still holding a "
                         "blocker/major is handed to people (default 5; 0 = never)")
         p_.add_argument("--max-learn", type=int, help="samples per round per cycle (default 3)")
@@ -206,7 +208,7 @@ def main(argv: list[str] | None = None) -> None:
         note(f"lmreview {' '.join(argv if argv is not None else sys.argv[1:])} | log: {tee(name, Config().data)}")
     if a.cmd == "watch":
         from . import watch
-        keys = ("review", "learn", "post", "drafts", "settle_hours", "max_reviews", "max_learn", "round_cost", "review_from", "review_to",
+        keys = ("review", "learn", "post", "drafts", "settle_hours", "max_reviews", "quiet_minutes", "max_learn", "round_cost", "review_from", "review_to",
                 "max_rounds",
                 "book_repo", "deep_label", "deep")
         opts = {k: getattr(a, k) for k in keys if getattr(a, k, None) is not None}
