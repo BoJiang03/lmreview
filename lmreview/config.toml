@@ -48,7 +48,7 @@ reps = 1               # runs per replayed case and book
 # a point counts as found only when every confirm run finds it; one found in some runs goes to distill as flaky.
 
 [prune]
-# `lmreview prune`: retire entries whose findings are mostly judged invalid on samples they were not distilled
+# `lmreview book prune`: retire entries whose findings are mostly judged invalid on samples they were not distilled
 # from (test-split samples never count, so the eval stays fair). Only runs whose book holds the entry's current
 # text count. An entry is retired when it has at least min_findings such findings, at least max_invalid of them
 # invalid, and no more than max_human matched to a human point. 2026-11-29 on v0043: 7 entries; on test3 (not
@@ -59,7 +59,7 @@ max_invalid = 0.7
 max_human = 0
 
 [retain]
-# "Learned" means the production reviewer catches it every time (2026-11-26): `lmreview retain` (and round,
+# "Learned" means the production reviewer catches it every time (2026-11-26): `lmreview book retain` (and round,
 # after each judge and vet) re-runs the rule check of the current prompt and book (-ro, see state.retain_reviewer)
 # on the samples of covered / resolved points `reps` times, judges against every point, and sends a point
 # caught in fewer than all runs back to to_distill. After a compress passes vet, every retained point behind an
@@ -73,8 +73,8 @@ reps = 2
 judge = 1000.0
 distill = 1000.0
 vet = 1000.0
-retain = 1000.0           # `lmreview retain`: production re-reviews (2 per sample) and their judge
-compress = 1000.0          # `lmreview compress`: drafts and final texts (vet is separate)
+retain = 1000.0           # `lmreview book retain`: production re-reviews (2 per sample) and their judge
+compress = 1000.0          # `lmreview book compress`: drafts and final texts (vet is separate)
 
 [budget.round]
 review = 1000.0
@@ -85,7 +85,7 @@ retain = 1000.0        # production re-reviews of what a round learned (state.re
 vet = 1000.0
 
 [project]  # the project under review; these defaults are this checkout's own, LMCache. A watched repository's
-           # home sets its own (lmreview/project.py: the built-in prompts' mentions of LMCache become these)
+           # home sets its own (lmreview/config.py: the built-in prompts' mentions of LMCache become these)
 name = "LMCache"
 about = "a KV-cache layer for LLM inference engines such as vLLM"   # one line; "" = none
 # files the rule check greps for where names from the diff are defined and used (SYMBOLS)

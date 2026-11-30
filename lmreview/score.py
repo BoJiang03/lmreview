@@ -169,6 +169,7 @@ def score_one(cfg: Config, run: dict, sample: dict, gold: list[dict], out: pathl
         if (m2.get(lid) or {}).get("matched_ai"):
             m[lid] = {**m2[lid], "second": "matched"}
     for a in ai_out:  # refuted: a rule's finding both calls found wrong (the failure signal for the rule)
+        a["refuted"] = False
         if a.get("id") in fs and (fs[a["id"]].rule or fs[a["id"]].rules):
             a["refuted"] = a in doubt and (v2.get(a["id"]) or {}).get("holds") is False
             if a in doubt:
