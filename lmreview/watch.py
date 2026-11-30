@@ -124,11 +124,7 @@ def homes() -> list[pathlib.Path]:
 def load(home: pathlib.Path) -> dict:
     """watch.json of `home`, with any settings it lacks at their defaults."""
     w = json.loads((home / "watch.json").read_text())
-    old = w.get("settings", {})
-    since = old.pop("review_since", None)  # before 2026-11-30: a bound on the last update, now one on creation
-    if since and not old.get("review_from"):
-        old["review_from"] = since
-    w["settings"] = {**DEFAULTS, **old}
+    w["settings"] = {**DEFAULTS, **w.get("settings", {})}
     return w
 
 
@@ -451,10 +447,6 @@ def prior_record(home: pathlib.Path, w: dict, n: int, c: str) -> pathlib.Path | 
     None for a first review. The same head when it is reviewed again (a confirmation, a deep review)."""
     r = w["reviewed"].get(str(n)) or {}
     f = r.get("file") if r.get("ok") else r.get("last_ok_file")
-    if not f:  # a record from before 2026-11-30: named by its commit
-        pc = r.get("last_ok") or (r.get("commit") if r.get("ok") else None)
-        deep = r.get("last_ok_deep") if r.get("last_ok") else r.get("deep")
-        f = str(home / "reviews" / (f"{n}-{pc[:8]}" + ("-deep" if (deep or 0) > 1 else ""))) if pc else None
     p = pathlib.Path(f + ".json") if f else None
     return p if p and p.exists() else None
 
@@ -518,10 +510,6 @@ def _record(home: pathlib.Path, w: dict, pr: dict, post: bool, out: pathlib.Path
     if not rec["ok"]:
         # the last good review, which the next try still follows up (prior_record)
         last = prev.get("file") if prev.get("ok") else prev.get("last_ok_file")
-        if not last and (prev.get("ok") or prev.get("last_ok")):  # a record from before 2026-11-30
-            pc = prev.get("last_ok") or prev["commit"]
-            dp = prev.get("last_ok_deep") if prev.get("last_ok") else prev.get("deep")
-            last = str(home / "reviews" / (f"{n}-{pc[:8]}" + ("-deep" if (dp or 0) > 1 else "")))
         last_c = prev.get("commit") if prev.get("ok") else prev.get("last_ok_commit")
         rec.pop("deep", None)  # "deep" marks a deep review done; a failed one is tried again
         w["reviewed"][str(n)] = {**rec, **({"last_ok_file": last} if last else {}),
@@ -540,8 +528,6 @@ def _record(home: pathlib.Path, w: dict, pr: dict, post: bool, out: pathlib.Path
         rec["followup"] = r["followup"]["counts"]
     # the same head reviewed again (also after a failed try of it): not a round
     same = (prev.get("commit") if prev.get("ok") else prev.get("last_ok_commit")) == c
-    if prev.get("ok") and "rounds" not in prev:  # a record from before 2026-11-30: its review was round 1
-        prev = {**prev, "rounds": 1}
     st = handoff.decide(r, prev, same, int(s.get("max_rounds") or 0))
     rec.update(rounds=st["rounds"], clean=st["clean"])
     rec.pop("pending", None)

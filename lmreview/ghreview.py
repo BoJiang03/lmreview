@@ -187,8 +187,6 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
         not sent to GitHub.
     """
     commit = r["commit"]
-    if r.get("folded"):  # a follow-up made before 2026-11-30 set some apart; they are findings like the others
-        fs = list(fs) + parse_findings(r["folded"])
     lines = commentable(diff) if inline else {}
     fs = sorted(fs, key=lambda f: SEVERITIES.index(f.severity))
     ids = {f.id for f in fs}
@@ -210,8 +208,7 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
                                  + finding_text(f, rules, repo, commit, "", p, ids, book_url)})
         else:
             rest.append(f)
-    # where the book came from is ours to know (local review files), not the author's; older runs had it in the label
-    label = re.sub(r"\s*\(seeded from [^)]*\)", "", r.get("rules_label") or "") or "no rulebook"
+    label = r.get("rules_label") or "no rulebook"  # where the book came from (rules_seed) is not the author's to know
     counts = ", ".join(f"{k} {s}" for s in SEVERITIES if (k := sum(f.severity == s for f in fs)))
     body = [AI_MARK, "## AI review", "",
             f"Commit `{commit[:10]}`, checked against the team rules of " + (f"[**{label}**]({book_url})" if book_url

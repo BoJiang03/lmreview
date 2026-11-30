@@ -61,7 +61,7 @@ def tracked_of(prior: dict) -> list[dict]:
         return [dict(t) for t in prior["tracked"]]
     c = prior["commit"]
     return [{"key": f"{c[:8]}:{f.get('id') or k}", "finding": f, "commit": c, "status": "open", "note": ""}
-            for k, f in enumerate((prior.get("findings") or []) + (prior.get("folded") or []), 1)]
+            for k, f in enumerate(prior.get("findings") or [], 1)]
 
 
 def ai_threads(repo: str, pr: int) -> dict[str, dict]:

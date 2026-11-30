@@ -112,16 +112,13 @@ def test_failed_calls_keep_everything() -> None:
 
 
 def test_pages_show_progress() -> None:
-    """The review page and the GitHub review body open with the progress; an old record's folded findings
-    are shown with the others."""
+    """The review page and the GitHub review body open with the progress."""
     out = run_follow({"aaaaaaaa:1.f1": {"status": "fixed", "note": "n"}}, [])
     r = {**out, "pr": 7, "title": "t", "base": "c" * 40, "reviewer": "", "repo": "o/r"}
     md = rv.to_markdown(r)
     assert "Follow-up of the AI review" in md and "unchanged since" not in md
     body = ghreview.build(r, rv.load_findings(r), "", {}, "o/r")["body"]
     assert "Follow-up of the AI review" in body and "new findings" in body and "unchanged since" not in body
-    old = {**r, "folded": [F("9", "x.py", 30, "nit", "set apart once")]}
-    assert "set apart once" in rv.to_markdown(old) and "set apart once" in ghreview.build(old, rv.load_findings(old), "", {}, "o/r")["body"]
 
 
 def test_watch_follows_the_last_good_head() -> None:
@@ -130,7 +127,8 @@ def test_watch_follows_the_last_good_head() -> None:
         home = pathlib.Path(d)
         (home / "reviews").mkdir()
         (home / "reviews" / "7-aaaaaaaa.json").write_text("{}")
-        w = {"reviewed": {"7": {"commit": "a" * 40, "ok": True}}, "settings": dict(watch.DEFAULTS),
+        w = {"reviewed": {"7": {"commit": "a" * 40, "ok": True, "file": str(home / "reviews" / "7-aaaaaaaa")}},
+             "settings": dict(watch.DEFAULTS),
              "spent": {"review": 0.0}}
         assert watch.prior_record(home, w, 7, "b" * 40) == home / "reviews" / "7-aaaaaaaa.json"
         assert watch.prior_record(home, w, 7, "a" * 40) == home / "reviews" / "7-aaaaaaaa.json"  # a confirmation

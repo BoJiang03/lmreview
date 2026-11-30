@@ -55,8 +55,8 @@ def test_to_review() -> None:
     assert 5 in [p["number"] for p in watch.to_review(w, prs)]
 
 
-def test_cycle_range_and_old_setting() -> None:
-    """A cycle reviews the settings' creation range; the old review_since setting becomes review_from."""
+def test_cycle_range() -> None:
+    """A cycle reviews the settings' creation range."""
     home, w = new_home(review_from="2026-11-19T00:00:00Z", review_to=None, max_reviews=1)
     prs = [pr(1, "1" * 40, created="2026-11-18T00:00:00Z"), pr(2, "2" * 40, created="2026-11-19T00:00:00Z"),
            pr(3, "3" * 40, created="2026-11-21T00:00:00Z")]
@@ -67,12 +67,6 @@ def test_cycle_range_and_old_setting() -> None:
     watch.lmreview = fake_lmreview(calls, write={"cost": 0.1, "findings": []})
     out = watch.cycle(home)
     assert [c[1] for c in calls if c[0] == "review"] == ["2"] and "created 2026-11-19" in out, out
-    raw = json.loads((home / "watch.json").read_text())
-    raw["settings"] = {k: v for k, v in raw["settings"].items() if k not in ("review_from", "review_to")}
-    raw["settings"]["review_since"] = "2026-11-20T00:00:00Z"
-    (home / "watch.json").write_text(json.dumps(raw))
-    s = watch.load(home)["settings"]
-    assert s["review_from"] == "2026-11-20T00:00:00Z" and "review_since" not in s
 
 
 def put_dataset(home: pathlib.Path, prs: list[dict], comments: list[dict], samples: list[dict]) -> None:
@@ -263,8 +257,6 @@ def test_ghreview() -> None:
     assert c0.index("<details><summary>Other places</summary>") < c0.index("b.py#L3") and c0.rstrip().endswith("</details>")
     assert "<summary>Team rule</summary>" in fc[0]["body"]
     assert ghreview.build(r, fs, DIFF, {}, "o/r", inline=False)["comments"] == []
-    old = ghreview.build(r | {"rules_label": "o/r v0001 (seeded from a/b v0036)"}, fs, DIFF, {}, "o/r")
-    assert "**o/r v0001**" in old["body"] and "seeded" not in old["body"]
 
 
 class FakeGH:

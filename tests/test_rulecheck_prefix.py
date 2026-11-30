@@ -41,15 +41,6 @@ def test_only_the_checked_rules_are_kept() -> None:
     assert [v["rule"] for v in out["verdicts"]] == ["a1"] and out["findings"] == []
 
 
-def test_old_rulecheck_prompt_still_parses() -> None:
-    """A watch home rendered before the change asks for a verdict per rule; that output still parses."""
-    text = '```json\n{"verdicts": [{"rule": "a1", "applies": true, "violated": false, "why": "x"}], "findings": []}\n```'
-    out = rv._parsed({"text": text, "cost": 0, "turns": 1, "denials": []}, rulecheck=True, checked=["a1"])
-    assert out["verdicts"] == [{"rule": "a1", "applies": True, "violated": False, "why": "x"}]
-    old = '{shared}\n#{number} {title} {body}\n{rules}'  # an old template's placeholders all get a value
-    assert old.format(shared="", rules="r", rule_ids="", context="", number=1, title="t", body="b")
-
-
 def test_rule_check_reads_the_book_from_its_system_prompt() -> None:
     """The rule check gets the book as its system prompt and the rule ids in its message; both sides' findings stay."""
     pid = prompt_id()

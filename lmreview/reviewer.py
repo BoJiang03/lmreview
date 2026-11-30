@@ -351,9 +351,7 @@ def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
         def one(rules_: list[dict]) -> dict:
             check, pick = rule_stage(version, rules_, ctx, raw, rce, rsys)
             ids = [x["id"] for x in check]
-            # shared / rules: a watch home's prompts rendered before 2026-11-29 still name them
-            p = t.format(rule_ids=", ".join(ids), context=ctx, shared="",
-                         rules="\n".join(rule_lines(check, rule_why(version))), **pr_meta(raw))
+            p = t.format(rule_ids=", ".join(ids), context=ctx, **pr_meta(raw))
             r = _parsed(llm.run(p, rce, cwd=str(wt), tools="", system=rsys), rulecheck=True, checked=ids,
                         rule_sev=rule_severities(check))
             if pick:  # rules left out in stage 1 get a verdict too: not applicable
@@ -633,14 +631,11 @@ def _parsed(r: dict, rulecheck: bool = False, checked: list[str] | None = None,
             if not isinstance(obj, dict):
                 raise SchemaError("rule check output must be an object with applies and findings")
             keep = (lambda i: i in set(checked)) if checked is not None else (lambda i: True)  # noqa: E731
-            if "applies" in obj:
-                ap = {v["rule"]: v for v in obj.get("applies") or [] if isinstance(v, dict) and keep(v.get("rule"))}
-                verdicts = [{"rule": i, "applies": True, "violated": bool(v.get("violated")), "why": v.get("why", "")}
-                            for i, v in ap.items()] + \
-                    [{"rule": i, "applies": False, "violated": False, "why": "not listed as applying"}
-                     for i in checked or [] if i not in ap]
-            else:  # a prompt from before 2026-11-29: a verdict per rule
-                verdicts = [v for v in obj.get("verdicts") or [] if isinstance(v, dict) and keep(v.get("rule"))]
+            ap = {v["rule"]: v for v in obj.get("applies") or [] if isinstance(v, dict) and keep(v.get("rule"))}
+            verdicts = [{"rule": i, "applies": True, "violated": bool(v.get("violated")), "why": v.get("why", "")}
+                        for i, v in ap.items()] + \
+                [{"rule": i, "applies": False, "violated": False, "why": "not listed as applying"}
+                 for i in checked or [] if i not in ap]
             # the book is the whole system prompt: keep only what is about the rules this call checks
             obj = [f for f in obj.get("findings") or [] if not isinstance(f, dict) or keep(f.get("rule"))]
             obj = obj + _unfiled(verdicts, obj, rule_sev)
@@ -727,7 +722,6 @@ def to_markdown(r: dict) -> str:
     fs = load_findings(r)
     if fs is None:
         return "\n".join(head + [f"Could not parse the reviewer output ({r.get('error')}):", "", r["raw"]])
-    fs += parse_findings(r["folded"]) if r.get("folded") else []  # a follow-up from before 2026-11-30 set these apart
     if not fs and not r.get("followup"):
         return "\n".join(head + ["No findings."])
     fs.sort(key=lambda f: SEVERITIES.index(f.severity))
