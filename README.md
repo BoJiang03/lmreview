@@ -158,47 +158,19 @@ book     = vet(book, new_book, human_comments)           # keep only what works 
 - **Principle level.** A rule names a kind of situation, not one PR. It reaches the reviewer as
   when / expect / why only; its examples stay out of the prompt.
 
-## State
-
-A repository's state is one directory: `lmreview/state/` (in git) for this checkout's repository (LMCache/LMCache), `<home>/state/` for a watched one:
-
-| File | What |
-|---|---|
-| `HEAD.json`, `book.jsonl` | the book in use |
-| `history/vNNNN.*` | every version, with how it was made |
-| `candidate/` | a distilled or compressed book waiting for vet |
-| `ledger.jsonl` | every human comment and its status, keyed by (PR, commit) |
-| `prompts/` | snapshots of the reviewer prompts (`lmreview/prompts/reviewer.md`, `rulecheck.md`, `rulepick.md`), by prompt id |
-| `log.jsonl` | what each step did |
-| `sources.json` | the comments behind rules copied from another repository's book (for provenance links) |
-
-All settings (review and rule-check effort, judge, distill, vet, retain, compress, cost caps, paths) are in
-`lmreview/config.toml`, commented. `LMREVIEW_CONFIG=<file>` merges a file with only the keys you change on top.
-
 ## Commands
 
 ```
-bin/lmreview review PR|LINK [--commit C] # review one PR now (local output)
+bin/lmreview review PR|LINK [--commit C]  # review one PR now (local output)
+bin/lmreview round 3359 3461:a58f5c9c     # learn from these samples: review, judge, distill + vet, compress if big
 bin/lmreview status                       # book in use, candidate, ledger counts
-bin/lmreview round 3359 3461:a58f5c9c     # review + judge + distill + vet on these samples, then compress if big
-bin/lmreview judge | distill | vet        # one step at a time
-bin/lmreview retain                       # re-check learned points; unstable ones go back to to_distill
-bin/lmreview compress [--stage trim|merge] [--repair]   # shrink the book in use into a candidate (then vet)
-bin/lmreview init BOOK.jsonl | rollback v0001 | discard        # start / move the state
 bin/lmreview sync                         # update the dataset from GitHub (free)
+bin/lmreview book judge|distill|vet|compress|retain|prune   # one learning step at a time
+bin/lmreview book init BOOK.jsonl|rollback v0001|discard    # start / move the state
+bin/lmreview watch add|set|start|stop|status|review|retract|repost   # follow GitHub repositories
 ```
 
-A bare PR number in `round` means its commits that still have a missed comment (all of them if none
-has been judged yet). Paid commands take a cost cap (default: none in effect, $1000) and stop starting new LLM calls when they
-reach it (`--max-cost 0` prints the plan). Every run prints timestamped progress and is logged to `data/logs/`.
-
-## Data
-
-`lmreview sync` collects recently updated PRs from GitHub into `data/raw/pr/`, then builds the dataset
-(lmreview/dataset.py): it recovers force-pushed commits into the clone, then writes
-`data/dataset/{prs,comments,samples}.jsonl`.
-
-`data/` is not tracked: raw data, the dataset, runs, scores, and a clone of the repository (a watched repository's are in its home).
+The state, settings, data and every option: docs/usage.md.
 
 ## More
 

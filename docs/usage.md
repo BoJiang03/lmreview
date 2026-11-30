@@ -118,8 +118,6 @@ lmreview watch start                          # every 10 minutes, in the backgro
   rests on a team rule or is general review. `watch retract OWNER/NAME PR` takes one back (GitHub cannot delete
   a submitted review); `watch repost` posts a saved one again in the current format.
 
-### The learning process
-
 ### The process and its state
 
 Per repository: one prompt, one book in use, versions of it, and a ledger of the human comments. Everything
@@ -148,6 +146,7 @@ review ─> judge ─┬─> covered        (the reviewer found it)
                        │     └─> not_rulable (context / not an issue / declined)
                        └──────── tries < max_tries ───────────────────────────┤
                                           tries = max_tries ─> needs_human
+```
 
 Severity tiers (`[tiers]`, from the point's annotation): major+ / minor / nit get 3 / 2 / 1 distill attempts.
 retain counts a major+ or minor point learned when every run catches it, a nit when one does; a missed point
@@ -155,7 +154,10 @@ goes back to distill 2 / 1 / 0 times, then a major+ one goes to a person and a m
 learned, marked `unretained`. vet does not fail a change for losing a nit point (`vet_tolerate`); the
 row is marked `unretained` instead. After a compress passes vet, retain re-checks every retained point behind an entry it
 merged, retired or rewrote (vet only samples a few of them, once). `lmreview status` and retain report by tier.
-```
+
+The data (`data/`, not in git; a watched repository's is in its home): `lmreview sync` collects recently
+updated PRs from GitHub into `data/raw/pr/`, recovers force-pushed commits into the clone, and writes
+`data/dataset/{prs,comments,samples}.jsonl` (lmreview/dataset.py).
 
 ### Reviewer names
 
@@ -183,15 +185,15 @@ cap in effect). They stop starting new LLM calls once they reach it, and `0` pri
 | --- | --- |
 | `lmreview sync [--since T]` | Pull recently updated PRs and rebuild the samples (one per PR and human-reviewed commit). Free. |
 | `lmreview round PR[:commit] ...` | review, judge, confirm new misses with a second run, then distill + vet (with every comment still to_distill from earlier rounds, on any PR) until the comments settle; retain after judge and vet; compress + vet when the book is over `[compress]` words. A bare PR number means its commits with a missed comment. |
-| `lmreview judge [--prs N ...]` | Judge the current reviewer's runs and file the comments in the ledger. |
-| `lmreview distill [--prs N ...] [--limit N] [--compress]` | `to_distill` comments to a candidate book: attribute, write, consolidate. |
-| `lmreview vet [--reps N] [--all]` | Replay where the candidate differs from the book in use; promote what works as the next version, record what failed. `--all` replays every base entry. |
-| `lmreview retain [--prs N ...] [--samples PR:c ...] [--reps N] [--covered] [--reviewer R]` | Re-run the rule check on the samples of covered / resolved points; a point not caught often enough for its tier goes back to `to_distill` (see severity tiers). |
-| `lmreview compress [--stage trim\|merge] [--repair]` | Make the book in use smaller as a candidate; `vet` keeps what loses no proven case. |
 | `lmreview status` | Book in use, candidate, ledger counts. |
-| `lmreview init BOOK.jsonl [--note T]` | Start the state from a rulebook file as v0001 (an empty file: no entries). |
-| `lmreview prune [--apply]` | Free. Entries whose findings are mostly judged invalid on samples they were not written from (no test-split samples; `[prune]` bars) are listed; `--apply` retires them as a new version. |
-| `lmreview rollback vN` / `discard` | Make vN the book in use again as a new version / drop the candidate. |
+| `lmreview book judge [--prs N ...]` | Judge the current reviewer's runs and file the comments in the ledger. |
+| `lmreview book distill [--prs N ...] [--limit N] [--compress]` | `to_distill` comments to a candidate book: attribute, write, consolidate. |
+| `lmreview book vet [--reps N] [--all]` | Replay where the candidate differs from the book in use; promote what works as the next version, record what failed. `--all` replays every base entry. |
+| `lmreview book retain [--prs N ...] [--samples PR:c ...] [--reps N] [--covered] [--reviewer R]` | Re-run the rule check on the samples of covered / resolved points; a point not caught often enough for its tier goes back to `to_distill` (see severity tiers). |
+| `lmreview book compress [--stage trim\|merge] [--repair]` | Make the book in use smaller as a candidate; `vet` keeps what loses no proven case. |
+| `lmreview book init BOOK.jsonl [--note T]` | Start the state from a rulebook file as v0001 (an empty file: no entries). |
+| `lmreview book prune [--apply]` | Free. Entries whose findings are mostly judged invalid on samples they were not written from (no test-split samples; `[prune]` bars) are listed; `--apply` retires them as a new version. |
+| `lmreview book rollback vN` / `book discard` | Make vN the book in use again as a new version / drop the candidate. |
 
 - `vet` promotes what works and drops or reverts the rest. A failed comment keeps its attempt (book,
   entries, why), and the next `distill` is told to write it differently. Its report goes to
@@ -212,7 +214,7 @@ cites it. `LMREVIEW_REVIEWER` overrides the reviewer on a machine.
 | `LMREVIEW_GH_REPO` | the repository reviewed and learned from (`OWNER/NAME`); default LMCache/LMCache |
 | `LMREVIEW_REPO` | its clone: the checkout's `data/LMCache`, else `~/.cache/lmreview/LMCache` |
 | `LMREVIEW_VLLM` | the same pattern for `vllm` |
-| `LMREVIEW_SANDBOX` | `~/.cache/lmreview/sandbox`. Must hold nothing the agent should not see. |
+| `LMREVIEW_SANDBOX` | `/var/tmp/lmreview-<uid>/sandbox` (outside `$HOME` and `/tmp`, which the agent may not read). Must hold nothing the agent should not see. |
 | `LMREVIEW_DATA` | the checkout's `data/`, else `~/.cache/lmreview/data` |
 | `LMREVIEW_REVIEWER` | the validated default reviewer |
 | `LMREVIEW_STATE` | the state directory (book, ledger, history); default `lmreview/state/` |

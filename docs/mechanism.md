@@ -204,19 +204,19 @@ needs_human 不该靠人逐条改，而是暴露 workflow 的缺陷。复盘后�
 ## 工具（上线前）
 
 命令和参数见 `docs/usage.md`，这里只列它们在机制里的位置。reviewer 的命名规则是
-`<prompt>[+<规则库>][@<effort>][-rc|-ro]`，例如 `pdba46ca9+v0032@medium-rc`：`-rc` 是生产 reviewer（主 review + rule check），`-ro` 只跑 rule check（vet、retain 用它回放）。付费命令有 `--max-cost`，达到上限后就不再发起新的调用。所有命令都不会往 GitHub 发任何东西。
+`<prompt>[+<规则库>][@<effort>][-rc|-ro]`，例如 `pdba46ca9+v0032@medium-rc`：`-rc` 是生产 reviewer（主 review + rule check），`-ro` 只跑 rule check（vet、retain 用它回放）。付费命令有 `--max-cost`，达到上限后就不再发起新的调用。除了 `watch --post`（以及 retract / repost），命令都不会往 GitHub 发任何东西。
 
 | 命令 | 在机制里的位置 |
 | --- | --- |
 | `lmreview sync` | 增量拉取最近更新过的 PR，重建样本（免费） |
 | `lmreview round PR[:commit] ...` | 一轮：回放 → 判分 → 确认新 miss → distill + vet 直到评论落定；规则库超过 `[compress]` 词数时 compress + vet |
-| `lmreview judge` | 对比：把人类评论拆成点，和 AI 发现匹配，记进 ledger（covered / to_distill） |
-| `lmreview distill` | 归因 → 写 → consolidate，得到候选规则库 |
-| `lmreview vet` | 局部回放（`--all` 全量），通过的部分成为下一个版本，失败的评论带着原因回到 to_distill |
-| `lmreview retain` | 用 rule check 重跑已学会的点，不是每次都命中的送回 to_distill |
-| `lmreview compress` | 全书整理（trim / merge），结果是候选，再过 vet |
+| `lmreview book judge` | 对比：把人类评论拆成点，和 AI 发现匹配，记进 ledger（covered / to_distill） |
+| `lmreview book distill` | 归因 → 写 → consolidate，得到候选规则库 |
+| `lmreview book vet` | 局部回放（`--all` 全量），通过的部分成为下一个版本，失败的评论带着原因回到 to_distill |
+| `lmreview book retain` | 用 rule check 重跑已学会的点，不是每次都命中的送回 to_distill |
+| `lmreview book compress` | 全书整理（trim / merge），结果是候选，再过 vet |
 | `lmreview review PR` | review 一个 PR 的当前版本（只在本地输出） |
-| `lmreview status` / `init` / `rollback` / `discard` | 查看 / 初始化 / 移动状态 |
+| `lmreview status` / `book init` / `book rollback` / `book discard` | 查看 / 初始化 / 移动状态 |
 
 ```bash
 lmreview sync
