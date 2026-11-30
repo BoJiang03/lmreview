@@ -155,9 +155,9 @@ def distill_step(prs: set[int] | None = None, limit: int | None = None, effort: 
     max_cost = get("budget", "distill") if max_cost is None else max_cost
     with lock():
         if not head():
-            raise RuntimeError("no book in use: `lmreview init <rules name>` first")
+            raise RuntimeError("no book in use: `lmreview book init <rules name>` first")
         if candidate():
-            raise RuntimeError(f"candidate {candidate()['name']} is waiting: `lmreview vet` it or `lmreview discard`")
+            raise RuntimeError(f"candidate {candidate()['name']} is waiting: `lmreview book vet` it or `lmreview book discard`")
         rows = ledger()
         todo = sorted(to_distill(rows, prs), key=distill_order)[:limit]
         if not todo and not compress:
@@ -196,7 +196,7 @@ def distill_step(prs: set[int] | None = None, limit: int | None = None, effort: 
         save_ledger(rows)
         log("distill", name=name, parent=parent, comments=len(ids), not_rulable=n_out, summary=msg)
         note(f"✓ distill: {msg}; {n_out} not rulable")
-        return f"candidate {name}: {msg}; {n_out} comments not rulable. Next: `lmreview vet`"
+        return f"candidate {name}: {msg}; {n_out} comments not rulable. Next: `lmreview book vet`"
 
 
 def compress_feedback() -> list[dict]:
@@ -255,7 +255,7 @@ def compress_if_big(vet_cost: float, cfg: Config | None = None) -> list[str]:
             name = candidate()["name"]
             out.append(vet_step(vet_cost, cfg=cfg).split("\n\n")[-1])
             if candidate():
-                note("vet INCOMPLETE (cost cap): candidate kept; rerun `lmreview vet` with a higher --max-cost")
+                note("vet INCOMPLETE (cost cap): candidate kept; rerun `lmreview book vet` with a higher --max-cost")
                 out.append(f"book {vname(head())}: {book_words()} words (was {w}); stopped: vet INCOMPLETE")
                 return out
             if not [x for x in compress_feedback() if x.get("candidate") == name]:
@@ -266,7 +266,7 @@ def compress_if_big(vet_cost: float, cfg: Config | None = None) -> list[str]:
 
 def compress_step(max_cost: float | None = None, cfg: Config | None = None, stage: str = "merge",
                   repair: bool = False) -> str:
-    """Make the book in use smaller as a candidate; `lmreview vet` then keeps the changes that lose none of
+    """Make the book in use smaller as a candidate; `lmreview book vet` then keeps the changes that lose none of
     their entries' proven cases.
 
     Args:
@@ -281,9 +281,9 @@ def compress_step(max_cost: float | None = None, cfg: Config | None = None, stag
     max_cost = get("budget", "compress") if max_cost is None else max_cost
     with lock(), step("compress", f"book {vname(head())}; cap ${max_cost:.0f}") as st:
         if not head():
-            raise RuntimeError("no book in use: `lmreview init <rules name>` first")
+            raise RuntimeError("no book in use: `lmreview book init <rules name>` first")
         if candidate():
-            raise RuntimeError(f"candidate {candidate()['name']} is waiting: `lmreview vet` it or `lmreview discard`")
+            raise RuntimeError(f"candidate {candidate()['name']} is waiting: `lmreview book vet` it or `lmreview book discard`")
         name, parent, spent0 = candidate_name(), head(), llm.SPENT
         fb_all = compress_feedback()
         p = STATE / "log.jsonl"  # the last candidate of this stage: a repair redoes only what vet undid there
@@ -320,7 +320,7 @@ def compress_step(max_cost: float | None = None, cfg: Config | None = None, stag
         if not k:
             clear_candidate()
             return f"nothing to compress: {msg}"
-        return f"candidate {name}: {msg}. Next: `lmreview vet`"
+        return f"candidate {name}: {msg}. Next: `lmreview book vet`"
 
 
 def vet_verdict(name: str, rule: str, comment, cfg: Config, where: dict | None = None) -> dict | None:
@@ -456,9 +456,9 @@ def vet_step(max_cost: float | None = None, reps: int | None = None, everything:
     with lock():
         c = candidate()
         if not c:
-            return "no candidate: run `lmreview distill` first"
+            return "no candidate: run `lmreview book distill` first"
         if c["parent"] != head():
-            raise RuntimeError(f"the book moved to {vname(head())} since {c['name']} was distilled: `lmreview discard`")
+            raise RuntimeError(f"the book moved to {vname(head())} since {c['name']} was distilled: `lmreview book discard`")
         res: dict = {}
         note(f"▶ vet {c['name']} against {vname(c['parent'])} ({len(c['comments'])} comments); cap ${max_cost:.0f}")
         conf = config()
@@ -469,7 +469,7 @@ def vet_step(max_cost: float | None = None, reps: int | None = None, everything:
             return report
         if res["verdict"] == "INCOMPLETE":
             log("vet", name=c["name"], verdict="INCOMPLETE", cost=round(res["cost"], 2))
-            return report + "\n\nINCOMPLETE: candidate kept; rerun `lmreview vet` with a higher --max-cost (cached runs are free)"
+            return report + "\n\nINCOMPLETE: candidate kept; rerun `lmreview book vet` with a higher --max-cost (cached runs are free)"
         J, kept, cand = res["J"], res["kept"], load_book(c["name"])
         kept_ids = {r["id"] for r in kept if r.get("status", "active") == "active"}
         # what a dropped replacement lost: the next attempt is told, so it can write a broader entry that
@@ -556,7 +556,7 @@ def vet_step(max_cost: float | None = None, reps: int | None = None, everything:
                  f"c{i}: {t['why']}", "drop" if i in out["needs_human"] else "change")
         msg = (report + (f"\n\n{comp}" if comp else "") + f"\n\n{'promoted ' + vname(n) if changed else 'no change kept; book stays ' + vname(n)}: "
                + ", ".join(f"{k} {len(v)}" for k, v in out.items())
-               + ("; failed comments stay to_distill: `lmreview distill` tries again" if out["failed"] else ""))
+               + ("; failed comments stay to_distill: `lmreview book distill` tries again" if out["failed"] else ""))
         hit = compress_hit(par, kept, rows) if changed and c.get("kind") == "compress" else set()
     if hit and get("retain", "on"):  # vet checked a sample of them once: production must still catch each every time
         note(f"compress changed the entries behind {len(hit)} retained points: retain them on {vname(n)}")
@@ -885,7 +885,7 @@ def round_(prs: list[int | str], review_cost: float | None = None, judge_cost: f
                 if retain_on and fresh and not candidate():  # resolved counts only if production catches it every time
                     out.append(retain_step(nums, b["retain"], keys=fresh, cfg=cfg))
                 if candidate():  # INCOMPLETE
-                    note("vet INCOMPLETE (cost cap): candidate kept; rerun `lmreview vet` with a higher --max-cost")
+                    note("vet INCOMPLETE (cost cap): candidate kept; rerun `lmreview book vet` with a higher --max-cost")
                     break
         if not candidate():
             out += compress_if_big(vet_cost, cfg)

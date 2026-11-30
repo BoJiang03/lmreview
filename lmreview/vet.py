@@ -1,4 +1,4 @@
-"""`lmreview vet`: check a distill result (rulebook NEW built from BASE) before it becomes the next book.
+"""`lmreview book vet`: check a distill result (rulebook NEW built from BASE) before it becomes the next book.
 
 distill only writes rules; vet decides whether they are kept. Three checks, then a verdict:
 

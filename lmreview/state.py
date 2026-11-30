@@ -366,7 +366,7 @@ def status() -> str:
     L = [f"book in use: {vname(n)} ({len(load_book(vname(n)))} entries; {m.get('by', '')} {m.get('date', '')[:10]})"
          if n else "book in use: none", f"reviewer: {reviewer()}",
          f"candidate: {cand['name']} (attempt {cand.get('attempt')}, {len(cand.get('comments') or [])} comments), "
-         f"run `lmreview vet`" if cand else "candidate: none",
+         f"run `lmreview book vet`" if cand else "candidate: none",
          f"ledger: {len(rows)} comments on {len(samples)} samples: "
          + ", ".join(f"{s} {len(by[s])}" for s in STATUSES),
          f"samples: {len(solved)} solved by the book, {len(open_)} with comments to distill"]

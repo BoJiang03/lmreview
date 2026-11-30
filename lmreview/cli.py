@@ -1,13 +1,13 @@
-"""Command line. The process (state in lmreview/state/, see state.py):
+"""Command line. State in lmreview/state/ (state.py); the learning steps are learn.py.
 
-    review PR [--commit C]               review one PR as it is now (local output only)
-    judge                                file the human comments: covered / to_distill
-    distill                              to_distill comments -> a candidate book
-    vet                                  promote what works as the next version; record what failed
-    compress [--stage S] [--repair]      trim / merge the book in use -> a candidate (then vet)
-    round PR ...                         all four on these samples, distill + vet until settled; compress + vet when the book is over [compress] words
-    status | rollback vN | discard       look at / move the state
-    watch add|set|run|status             follow a GitHub repository: review its open PRs, learn from its reviews
+    review PR [--commit C]       review one PR as it is now (local output only)
+    round PR ...                 learn from these samples: review, judge, distill + vet until settled,
+                                 compress + vet when the book is over [compress] words
+    status                       the book in use, candidate, ledger counts
+    sync                         update the dataset from GitHub
+    book STEP                    one step at a time: judge | distill | vet | compress | retain | prune,
+                                 or move the state: init | rollback | discard
+    watch add|set|run|review|... follow GitHub repositories: review their open PRs, learn from their reviews
 
 A reviewer is named <prompt>[+<book>][@<effort>][-rc|-ro]; the default is the current prompt
 (prompts/reviewer.md) with the book in use. Paid commands stop starting new LLM calls once
@@ -75,8 +75,8 @@ def main(argv: list[str] | None = None) -> None:
                    "(2 at once, then one more while the last added a new blocker/major), merged; each finding says how "
                    "many raised it")
     r.add_argument("--prior", metavar="REVIEW.json", help="the PR's last review record (an earlier head): a follow-up "
-                   "review that also tracks its findings (fixed / open / disputed / withdrawn), drops repeats and folds "
-                   "new minor/nit on unchanged lines (docs/followup-review.md)")
+                   "review that also tracks its findings (fixed / open / disputed / withdrawn) and drops repeats "
+                   "(docs/followup-review.md)")
 
     w = sub.add_parser("watch", help="follow GitHub repositories with the gh login: review open PRs when their head "
                                      "changes, learn from human reviews once they settle (paid; see lmreview/watch.py)")
@@ -145,19 +145,6 @@ def main(argv: list[str] | None = None) -> None:
     wp.add_argument("pr", type=int)
     ws.add_parser("status", help="the background watcher, watched repositories and their progress (free)")
 
-    sub.add_parser("status", help="book in use, candidate, ledger counts (free)")
-    j = sub.add_parser("judge", help="judge the current reviewer's runs and file the comments in the ledger (paid, cached)")
-    j.add_argument("--prs", type=int, nargs="+")
-    j.add_argument("--max-cost", type=float, default=get("budget", "judge"))
-    rt = sub.add_parser("retain", help="re-review the samples of covered / resolved points with the production reviewer "
-                        "([retain] reps runs) and send points not caught every time back to to_distill (paid, cached)")
-    rt.add_argument("--prs", type=int, nargs="+")
-    rt.add_argument("--samples", nargs="+", help="PR:commit8 (default: every sample of a learned point)")
-    rt.add_argument("--reps", type=int, default=get("retain", "reps"))
-    rt.add_argument("--covered", action="store_true", help="also check covered points (found without an entry); "
-                    "needs a --reviewer with the main review, a rule check alone cannot find them")
-    rt.add_argument("--reviewer", help="check with this reviewer's runs instead (same prompt and book; default: the rule check, -ro)")
-    rt.add_argument("--max-cost", type=float, default=get("budget", "retain"))
     o = sub.add_parser("round", help="review + judge + distill + vet on these samples, then compress + vet when the book is over [compress] words (paid)")
     o.add_argument("prs", nargs="+", help="PR numbers or PR:commit")
     o.add_argument("--review-cost", type=float, default=get("budget", "round")["review"])
@@ -166,25 +153,13 @@ def main(argv: list[str] | None = None) -> None:
                    help="second run of the samples with new misses, before distill (0 = plan; cached runs still count)")
     o.add_argument("--distill-cost", type=float, default=get("budget", "round")["distill"])
     o.add_argument("--vet-cost", type=float, default=get("budget", "round")["vet"])
-    sub.add_parser("rollback", help="make an earlier version the book in use, as a new version").add_argument(
-        "version", help="e.g. v0001")
-    sub.add_parser("discard", help="drop the candidate without vetting it")
-    pr_ = sub.add_parser("prune", help="retire entries whose findings are mostly judged invalid on samples they "
-                                       "were not written from ([prune] bars; free: reads judged runs)")
-    pr_.add_argument("--apply", action="store_true", help="retire them as a new version (default: only list)")
-    cp = sub.add_parser("compress", help="make the book in use smaller (trim or merge) as a candidate; "
-                                         "`lmreview vet` keeps what loses no proven case (paid)")
-    cp.add_argument("--max-cost", type=float, default=get("budget", "compress"), help="drafts, final texts, verify")
-    cp.add_argument("--stage", choices=["trim", "merge"], default="merge",
-                    help="trim: rewrite long entries shorter; merge: merge or regroup entries")
-    cp.add_argument("--repair", action="store_true", help="rewrite only what vet undid on this stage's last candidate")
-    i = sub.add_parser("init", help="start the state as v0001 from a rulebook .jsonl (an empty file: no entries)")
-    i.add_argument("book")
-    i.add_argument("--note", default="")
-    i.add_argument("--seeded-from", help="where the book comes from, when it is another repository's "
-                   "(e.g. 'LMCache/LMCache v0036'); shown with the reviewer")
-
-    d = sub.add_parser("distill", help="ledger to_distill comments -> candidate book (paid)")
+    sub.add_parser("status", help="book in use, candidate, ledger counts (free)")
+    bk = sub.add_parser("book", help="the learning steps one at a time, and moves of the state").add_subparsers(
+        dest="step", required=True)
+    j = bk.add_parser("judge", help="judge the current reviewer's runs and file the comments in the ledger (paid, cached)")
+    j.add_argument("--prs", type=int, nargs="+")
+    j.add_argument("--max-cost", type=float, default=get("budget", "judge"))
+    d = bk.add_parser("distill", help="ledger to_distill comments -> candidate book (paid)")
     d.add_argument("--compress", action="store_true", help="run even with nothing to_distill, "
                    "to shrink the book (merge / generalize entries that ask for the same change)")
     d.add_argument("--prs", type=int, nargs="+", help="only these train PRs")
@@ -192,18 +167,44 @@ def main(argv: list[str] | None = None) -> None:
     d.add_argument("--effort", default=get("distill", "effort"), choices=EFFORTS)
     d.add_argument("--workers", type=int, default=4)
     d.add_argument("--max-cost", type=float, default=get("budget", "distill"), help="0 = print the plan and estimate only")
-
-    v = sub.add_parser("vet", help="check the candidate before using it: generality flags, effect on its "
+    v = bk.add_parser("vet", help="check the candidate before using it: generality flags, effect on its "
                                    "source comments, side effects on the base entries (paid; cached runs free)")
     v.add_argument("--reps", type=int, default=get("vet", "reps"))
     v.add_argument("--max-cost", type=float, default=get("budget", "vet"), help="0 = print the plan only")
     v.add_argument("--all", action="store_true", help="replay every base entry, not only the affected ones")
+    cp = bk.add_parser("compress", help="make the book in use smaller (trim or merge) as a candidate; "
+                                         "`lmreview book vet` keeps what loses no proven case (paid)")
+    cp.add_argument("--max-cost", type=float, default=get("budget", "compress"), help="drafts, final texts, verify")
+    cp.add_argument("--stage", choices=["trim", "merge"], default="merge",
+                    help="trim: rewrite long entries shorter; merge: merge or regroup entries")
+    cp.add_argument("--repair", action="store_true", help="rewrite only what vet undid on this stage's last candidate")
+    rt = bk.add_parser("retain", help="re-review the samples of covered / resolved points with the production reviewer "
+                        "([retain] reps runs) and send points not caught every time back to to_distill (paid, cached)")
+    rt.add_argument("--prs", type=int, nargs="+")
+    rt.add_argument("--samples", nargs="+", help="PR:commit8 (default: every sample of a learned point)")
+    rt.add_argument("--reps", type=int, default=get("retain", "reps"))
+    rt.add_argument("--covered", action="store_true", help="also check covered points (found without an entry); "
+                    "needs a --reviewer with the main review, a rule check alone cannot find them")
+    rt.add_argument("--reviewer", help="check with this reviewer's runs instead (same prompt and book; default: the rule check, -ro)")
+    rt.add_argument("--max-cost", type=float, default=get("budget", "retain"))
+    pr_ = bk.add_parser("prune", help="retire entries whose findings are mostly judged invalid on samples they "
+                                       "were not written from ([prune] bars; free: reads judged runs)")
+    pr_.add_argument("--apply", action="store_true", help="retire them as a new version (default: only list)")
+    i = bk.add_parser("init", help="start the state as v0001 from a rulebook .jsonl (an empty file: no entries)")
+    i.add_argument("book")
+    i.add_argument("--note", default="")
+    i.add_argument("--seeded-from", help="where the book comes from, when it is another repository's "
+                   "(e.g. 'LMCache/LMCache v0036'); shown with the reviewer")
+    bk.add_parser("rollback", help="make an earlier version the book in use, as a new version").add_argument(
+        "version", help="e.g. v0001")
+    bk.add_parser("discard", help="drop the candidate without vetting it")
 
     a = ap.parse_args(argv)
-    if a.cmd in ("judge", "round", "retain") or (a.cmd in ("distill", "vet", "compress") and getattr(a, "max_cost", 1) > 0):
+    name = a.step if a.cmd == "book" else a.cmd
+    if name in ("judge", "round", "retain") or (name in ("distill", "vet", "compress") and getattr(a, "max_cost", 1) > 0):
         from .config import Config
         from .progress import note, tee
-        note(f"lmreview {' '.join(argv if argv is not None else sys.argv[1:])} | log: {tee(a.cmd, Config().data)}")
+        note(f"lmreview {' '.join(argv if argv is not None else sys.argv[1:])} | log: {tee(name, Config().data)}")
     if a.cmd == "watch":
         from . import watch
         keys = ("review", "learn", "post", "drafts", "settle_hours", "max_reviews", "max_learn", "round_cost", "review_from", "review_to",
@@ -261,41 +262,39 @@ def main(argv: list[str] | None = None) -> None:
         print(json.dumps(out, indent=1) if a.format == "json" else md)
         if out["findings"] is None:
             sys.exit(1)
-    elif a.cmd in ("status", "judge", "round", "rollback", "discard", "init"):
-        from . import learn, state
-        if a.cmd == "status":
-            print(state.status())
-        elif a.cmd == "judge":
-            print(learn.judge("train", set(a.prs or []) or None, a.max_cost))
-        elif a.cmd == "round":
-            print(learn.round_(a.prs, a.review_cost, a.judge_cost, a.distill_cost, a.vet_cost,
-                               confirm_cost=a.confirm_cost))
-        elif a.cmd == "rollback":
-            print(f"book in use: {state.vname(state.rollback(int(a.version.lstrip('v'))))}")
-        elif a.cmd == "discard":
-            print(state.discard())
-        else:
-            print(f"book in use: {state.vname(state.init(a.book, a.note, a.seeded_from))}")
-    elif a.cmd == "prune":
-        from .learn import prune_step
-        print(prune_step(a.apply))
-    elif a.cmd == "retain":
+    elif a.cmd == "status":
+        from .state import status
+        print(status())
+    elif a.cmd == "round":
+        from .learn import round_
+        print(round_(a.prs, a.review_cost, a.judge_cost, a.distill_cost, a.vet_cost, confirm_cost=a.confirm_cost))
+    else:
+        print(book(a))
+
+
+def book(a: argparse.Namespace) -> str:
+    """Run `lmreview book <step>`."""
+    from . import learn, state
+    if a.step == "judge":
+        return learn.judge("train", set(a.prs or []) or None, a.max_cost)
+    if a.step == "distill":
+        return learn.distill_step(set(a.prs or []) or None, a.limit, a.effort, a.workers, a.max_cost, compress=a.compress)
+    if a.step == "vet":
+        return learn.vet_step(a.max_cost, a.reps, a.all)
+    if a.step == "compress":
+        return learn.compress_step(a.max_cost, stage=a.stage, repair=a.repair)
+    if a.step == "retain":
         if a.covered and not a.reviewer:
             sys.exit("retain --covered needs --reviewer with the main review: a rule check alone cannot find covered points")
-        from .learn import retain_step
-        print(retain_step(set(a.prs or []) or None, a.max_cost, a.reps, samples=set(a.samples or []) or None, reviewer=a.reviewer,
-                          statuses=("covered", "resolved") if a.covered else ("resolved",)))
-    elif a.cmd == "compress":
-        from .learn import compress_step
-        print(compress_step(a.max_cost, stage=a.stage, repair=a.repair))
-    elif a.cmd == "vet":
-        from .learn import vet_step
-        print(vet_step(a.max_cost, a.reps, a.all))
-    else:
-        from .learn import distill_step
-        print(distill_step(set(a.prs or []) or None, a.limit, a.effort, a.workers, a.max_cost,
-                           compress=a.compress))
-
+        return learn.retain_step(set(a.prs or []) or None, a.max_cost, a.reps, samples=set(a.samples or []) or None,
+                                 reviewer=a.reviewer, statuses=("covered", "resolved") if a.covered else ("resolved",))
+    if a.step == "prune":
+        return learn.prune_step(a.apply)
+    if a.step == "init":
+        return f"book in use: {state.vname(state.init(a.book, a.note, a.seeded_from))}"
+    if a.step == "rollback":
+        return f"book in use: {state.vname(state.rollback(int(a.version.lstrip('v'))))}"
+    return state.discard()
 
 if __name__ == "__main__":
     main()

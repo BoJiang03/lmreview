@@ -328,7 +328,7 @@ def add(repo: str, since: str | None = None, book: str | None = None, backfill: 
     if book is None:
         book = str(home / "empty-book.jsonl")
         pathlib.Path(book).write_text("")
-    code, out = lmreview(home, repo, ["init", str(pathlib.Path(book).resolve()), "--note", note]
+    code, out = lmreview(home, repo, ["book", "init", str(pathlib.Path(book).resolve()), "--note", note]
                          + (["--seeded-from", seed] if seed else []), "init")
     if code:
         raise RuntimeError(f"init failed:\n{out}")
