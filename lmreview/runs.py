@@ -8,8 +8,7 @@ Model: Claude Code may move its default model to a new version while a reviewer'
 Each run json records the models its calls used ("model": the model ids, comma-separated; "" when the
 run made no call). llm.run notes the model every requested model name ("default" or an id) resolved to
 in <data>/models.json; a cached run whose recorded model is no longer what its reviewer's calls resolve
-to is not reused (`cached`). A run without "model" (older runs) is of unknown model: still reused, and
-counted as unknown in vet's report.
+to is not reused (`cached`). A run without "model" is reused (its model is unknown).
 
 Hits: `hits` counts, over every repeat of a reviewer, the judged runs on a sample that cover a comment
 and those that match it. vet's sequential check and round's miss confirmation read their counts here.

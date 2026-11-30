@@ -1952,7 +1952,7 @@ def distill(out: str, base: str, misses_of: str, comments: list[int | str], effo
     (work / "attribution.jsonl").write_text("".join(json.dumps(a) + "\n" for a in att))
     note(f"      attribution: {dict(C.Counter(a.get('kind') for a in att))}; {len(cs) - len(att)} not attributed")
 
-    # findings: the learnable comments (an attribution from before "asks" has a candidate "rule" instead)
+    # findings: the learnable comments
     base_rules = load_book(base)
     written = C.defaultdict(list)  # comment -> active entries already written from it
     for r in base_rules:
@@ -1961,9 +1961,9 @@ def distill(out: str, base: str, misses_of: str, comments: list[int | str], effo
                 written[norm(e)].append(r["id"])
     items, evid, retry, why = {}, {}, {}, {}
     for a in att:
-        if a.get("kind") == "learnable" and (a.get("asks") or a.get("rule")):
+        if a.get("kind") == "learnable" and a.get("asks"):
             k = f"c{a['id']}"
-            items[k], evid[k] = a.get("asks") or a["rule"], [a["id"]]
+            items[k], evid[k] = a["asks"], [a["id"]]
             if written.get(a["id"]):
                 retry[k] = written[a["id"]]
             if (notes or {}).get(a["id"]):
