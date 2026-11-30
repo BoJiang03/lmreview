@@ -211,7 +211,7 @@ EST_COST = 0.4  # $/sample for a judge call; used only for the estimate
 def judge_runs(cfg: Config, reviewer: str, prs: set[int] | None, split: str, max_cost: float,
                rep: int = 1) -> tuple[list, float]:
     """Judge `reviewer`'s runs on `split` (only `prs`, if given) against the human comments, for the
-    ledger (state.judge); already judged runs are read from disk. Runs over the cost cap stay unjudged and are skipped.
+    ledger (learn.judge); already judged runs are read from disk. Runs over the cost cap stay unjudged and are skipped.
     `rep` > 1: the runs of that repeat (<reviewer>#r<rep>, see runs.py).
 
     Returns:

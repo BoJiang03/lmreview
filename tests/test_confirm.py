@@ -1,4 +1,4 @@
-"""round's miss confirmation (C, state.confirm_misses) on a temp state and data dir. No LLM calls.
+"""round's miss confirmation (C, learn.confirm_misses) on a temp state and data dir. No LLM calls.
 
 Run: python3 tests/test_confirm.py (or pytest)."""
 
@@ -14,7 +14,7 @@ TMP = tempfile.gettempdir()
 os.environ["LMREVIEW_STATE"] = tempfile.mkdtemp(prefix="lmr-state-", dir=TMP)  # before importing state
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
-from lmreview import runs, score, state  # noqa: E402
+from lmreview import learn, runs, score, state  # noqa: E402
 from lmreview.config import Config  # noqa: E402
 
 RV = "p1234abcd+v0001@high-ms"
@@ -60,7 +60,7 @@ def test_confirm_misses() -> None:
     old = runs.replay, score.judge_runs
     runs.replay, score.judge_runs = fake_replay, fake_judge
     try:
-        line, cost = state.confirm_misses(RV, [11, 12, 21, 99], 10.0, cfg)
+        line, cost = learn.confirm_misses(RV, [11, 12, 21, 99], 10.0, cfg)
     finally:
         runs.replay, score.judge_runs = old
     assert line == "confirm: 3 misses, 1 flaky, $1.00, 1 unconfirmed", line
@@ -78,7 +78,7 @@ def test_confirm_misses() -> None:
 
 
 def test_confirm_nothing() -> None:
-    assert state.confirm_misses(RV, [], 10.0, Config(data=pathlib.Path(TMP)))[0] == "confirm: 0 misses, 0 flaky, $0.00"
+    assert learn.confirm_misses(RV, [], 10.0, Config(data=pathlib.Path(TMP)))[0] == "confirm: 0 misses, 0 flaky, $0.00"
 
 
 if __name__ == "__main__":

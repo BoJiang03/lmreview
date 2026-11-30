@@ -262,13 +262,13 @@ def main(argv: list[str] | None = None) -> None:
         if out["findings"] is None:
             sys.exit(1)
     elif a.cmd in ("status", "judge", "round", "rollback", "discard", "init"):
-        from . import state
+        from . import learn, state
         if a.cmd == "status":
             print(state.status())
         elif a.cmd == "judge":
-            print(state.judge("train", set(a.prs or []) or None, a.max_cost))
+            print(learn.judge("train", set(a.prs or []) or None, a.max_cost))
         elif a.cmd == "round":
-            print(state.round_(a.prs, a.review_cost, a.judge_cost, a.distill_cost, a.vet_cost,
+            print(learn.round_(a.prs, a.review_cost, a.judge_cost, a.distill_cost, a.vet_cost,
                                confirm_cost=a.confirm_cost))
         elif a.cmd == "rollback":
             print(f"book in use: {state.vname(state.rollback(int(a.version.lstrip('v'))))}")
@@ -277,22 +277,22 @@ def main(argv: list[str] | None = None) -> None:
         else:
             print(f"book in use: {state.vname(state.init(a.book, a.note, a.seeded_from))}")
     elif a.cmd == "prune":
-        from .state import prune_step
+        from .learn import prune_step
         print(prune_step(a.apply))
     elif a.cmd == "retain":
         if a.covered and not a.reviewer:
             sys.exit("retain --covered needs --reviewer with the main review: a rule check alone cannot find covered points")
-        from .state import retain_step
+        from .learn import retain_step
         print(retain_step(set(a.prs or []) or None, a.max_cost, a.reps, samples=set(a.samples or []) or None, reviewer=a.reviewer,
                           statuses=("covered", "resolved") if a.covered else ("resolved",)))
     elif a.cmd == "compress":
-        from .state import compress_step
+        from .learn import compress_step
         print(compress_step(a.max_cost, stage=a.stage, repair=a.repair))
     elif a.cmd == "vet":
-        from .state import vet_step
+        from .learn import vet_step
         print(vet_step(a.max_cost, a.reps, a.all))
     else:
-        from .state import distill_step
+        from .learn import distill_step
         print(distill_step(set(a.prs or []) or None, a.limit, a.effort, a.workers, a.max_cost,
                            compress=a.compress))
 

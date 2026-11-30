@@ -3,7 +3,7 @@ import json
 import pathlib
 import tempfile
 
-import lmreview.state as st
+import lmreview.learn as st
 from lmreview.config import Config
 
 BOOK = [{"id": "a", "when": "w", "expect": "e", "evidence": [111]},

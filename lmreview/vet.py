@@ -147,7 +147,7 @@ def vet(book: str, base: str, prompt: str, effort: str, suffix: str, reps: int =
         book: the new rulebook (a distill result).
         base: the rulebook it was built from.
         prompt, effort, suffix: the reviewer is `<prompt>+<book>@<effort><suffix>`, and the same with base
-            (state.vet_step: the current prompt and effort, suffix -ro: the rule check alone).
+            (learn.vet_step: the current prompt and effort, suffix -ro: the rule check alone).
         reps: runs per sample and book; a comment counts as matched if any run matches it.
         max_cost: cap for all runs together; 0 prints the plan only.
         everything: replay every active entry of base on its sources, not only the affected ones.
@@ -175,7 +175,7 @@ def vet(book: str, base: str, prompt: str, effort: str, suffix: str, reps: int =
 
 def _tolerate(J: dict, cfg: Config) -> None:
     """A side-effect loss of a point in a [tiers] vet_tolerate tier (nit) does not fail the change: it moves
-    from J["lost"] to J["tolerated"], and state.vet_step marks its ledger row "unretained"."""
+    from J["lost"] to J["tolerated"], and learn.vet_step marks its ledger row "unretained"."""
     sev, ok = severities(cfg), set(get("tiers", "vet_tolerate"))
     J["tolerated"] = [(i, e) for i, e in J["lost"] if tier(sev.get(str(e))) in ok]
     J["lost"] = [x for x in J["lost"] if x not in J["tolerated"]]

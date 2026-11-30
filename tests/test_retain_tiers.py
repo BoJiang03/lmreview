@@ -14,7 +14,7 @@ TMP = tempfile.gettempdir()
 os.environ["LMREVIEW_STATE"] = tempfile.mkdtemp(prefix="lmr-state-", dir=TMP)  # before importing state
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
-from lmreview import runs, score, state  # noqa: E402
+from lmreview import learn, runs, score, state  # noqa: E402
 from lmreview.config import Config  # noqa: E402
 
 S = {"pr": 7, "commit": "c" * 40}
@@ -33,16 +33,16 @@ def test_retain_tiers() -> None:
         str(c): [{"text": "t", "type": "change_request", "severity": v[0]}] for c, v in CASES.items()}}))
     state.save_ledger({c: {"comment": c, "pr": 7, "commit": S["commit"], "status": "resolved", "reviewer": "x",
                            "tries": [], **({"retain_requeues": v[2]} if v[2] else {})} for c, v in CASES.items()})
-    old = runs.replay, score.judge_runs, runs.hits, state._retain_why, state.load_book
+    old = runs.replay, score.judge_runs, runs.hits, learn._retain_why, learn.load_book
     runs.replay = lambda *a, **k: 0.0
     score.judge_runs = lambda *a, **k: ([], 0.0)
     runs.hits = lambda rv, smp, c, cfg: (CASES[c][1], 2)
-    state._retain_why = lambda *a: "why"
-    state.load_book = lambda name: []
+    learn._retain_why = lambda *a: "why"
+    learn.load_book = lambda name: []
     try:
-        line = state.retain_step({7}, 1.0, 2, cfg=cfg, reviewer="p1+v0001@medium-rc")
+        line = learn.retain_step({7}, 1.0, 2, cfg=cfg, reviewer="p1+v0001@medium-rc")
     finally:
-        runs.replay, score.judge_runs, runs.hits, state._retain_why, state.load_book = old
+        runs.replay, score.judge_runs, runs.hits, learn._retain_why, learn.load_book = old
     rows = state.ledger()
     got = {c: ("retained" if r.get("retained") else "unretained" if r.get("unretained") else r["status"].replace("to_distill", "requeued"))
            for c, r in rows.items()}
@@ -80,7 +80,7 @@ def test_compress_hit() -> None:
     row = lambda c, **k: {"comment": c, "pr": 1, "commit": "x" * 40, "status": "resolved", "tries": [], **k}  # noqa: E731
     rows = {1: row(1, retained={"hits": "2/2"}), 2: row(2, retained={"hits": "2/2"}), 3: row(3, retained={"hits": "2/2"}), 4: row(4),
             5: row(5, retained={"hits": "2/2"}, status="covered")}
-    assert state.compress_hit(old, new, rows) == {2, 3}, state.compress_hit(old, new, rows)
+    assert learn.compress_hit(old, new, rows) == {2, 3}, learn.compress_hit(old, new, rows)
 
 
 if __name__ == "__main__":
