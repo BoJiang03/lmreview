@@ -17,7 +17,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from lmreview import learn, runs, score, state  # noqa: E402
 from lmreview.config import Config  # noqa: E402
 
-RV = "p1234abcd+v0001@high-ms"
+RV = "p1234abcd+v0001@high-rc"
 A, B = {"pr": 1, "commit": "a" * 40}, {"pr": 2, "commit": "b" * 40}
 
 

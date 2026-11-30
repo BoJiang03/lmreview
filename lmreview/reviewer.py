@@ -29,8 +29,7 @@ def _default_reviewer() -> str:
 DEFAULT_REVIEWER = os.environ.get("LMREVIEW_REVIEWER") or _default_reviewer()
 
 
-# -ms (a retired experiment) is still accepted: older ledger rows name reviewers with it
-_NAME = re.compile(r"([\w.-]+?)(?:\+([\w.-]+?))?(?:@([a-z]+))?(-r[co])?(-ms)?")
+_NAME = re.compile(r"([\w.-]+?)(?:\+([\w.-]+?))?(?:@([a-z]+))?(-r[co])?")
 
 
 def parse_reviewer(name: str) -> tuple[str, str | None, str]:
@@ -45,7 +44,7 @@ def parse_reviewer(name: str) -> tuple[str, str | None, str]:
     m = _NAME.fullmatch(name.split("#")[0])
     if not m:
         raise ValueError(f"bad reviewer name {name!r}; expected <prompt>[+<rules>][@<effort>][-rc|-ro]")
-    if (m[4] or m[5]) and not m[3]:  # else "v0b+foo-rc" is ambiguous: rulebook "foo-rc", or "foo" + rule check
+    if m[4] and not m[3]:  # else "v0b+foo-rc" is ambiguous: rulebook "foo-rc", or "foo" + rule check
         raise ValueError(f"bad reviewer name {name!r}: -rc / -ro need an explicit @<effort> before them")
     return m[1], m[2], m[3] or "high"
 

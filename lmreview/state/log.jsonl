@@ -26,8 +26,8 @@
 {"time": "2026-11-13T20:49:51+00:00", "step": "prune", "version": 7, "kept": 12, "removed": 44, "ledger_rows_archived": 94}
 {"time": "2026-11-13T22:01:18+00:00", "step": "judge", "reviewer": "p5e1d195f+v0007@high-rc", "runs": 0, "cost": 0.0, "covered": 0, "to_distill": 0, "resolved": 0, "no_gt": 0}
 {"time": "2026-11-13T22:58:09+00:00", "step": "judge", "reviewer": "p5e1d195f+v0007@high-rc", "runs": 0, "cost": 0.0, "covered": 0, "to_distill": 0, "resolved": 0, "no_gt": 0}
-{"time": "2026-11-23T23:51:39+00:00", "step": "judge", "reviewer": "p5e1d195f+v0007@high-rc-ms", "runs": 10, "cost": 1.86, "covered": 7, "to_distill": 8, "resolved": 0, "no_gt": 4}
-{"time": "2026-11-23T23:52:06+00:00", "step": "judge", "reviewer": "p5e1d195f+v0007@high-rc-ms", "runs": 10, "cost": 0.0, "covered": 0, "to_distill": 0, "resolved": 0, "no_gt": 4}
+{"time": "2026-11-23T23:51:39+00:00", "step": "judge", "reviewer": "p5e1d195f+v0007@high-rc#ms", "runs": 10, "cost": 1.86, "covered": 7, "to_distill": 8, "resolved": 0, "no_gt": 4}
+{"time": "2026-11-23T23:52:06+00:00", "step": "judge", "reviewer": "p5e1d195f+v0007@high-rc#ms", "runs": 10, "cost": 0.0, "covered": 0, "to_distill": 0, "resolved": 0, "no_gt": 4}
 {"time": "2026-11-23T23:53:23+00:00", "step": "distill", "name": "v0008c1", "parent": 7, "comments": 8, "not_rulable": 1, "summary": "rules/v0008c1.jsonl: 15 entries ({'principle': 13, 'knowledge': 2}) from 8 comments ({'contested': 1, 'learnable': 4, 'unconfirmed': 3}), $0.82"}
 {"time": "2026-11-23T23:54:23+00:00", "step": "promote", "version": 8, "parent": 7, "by": "vet", "from": "v0008c1"}
 {"time": "2026-11-23T23:54:23+00:00", "step": "vet", "name": "v0008c1", "verdict": "PASS", "cost": 0.68, "version": 8, "resolved": 4, "failed": 3, "needs_human": 0}
@@ -35,19 +35,19 @@
 {"time": "2026-11-23T23:54:39+00:00", "step": "vet", "name": "v0009c1", "verdict": "PASS", "cost": 0.0, "version": 8, "resolved": 0, "failed": 0, "needs_human": 3}
 {"time": "2026-11-23T23:56:34+00:00", "step": "distill", "name": "v0009c2", "parent": 8, "comments": 3, "not_rulable": 2, "summary": "rules/v0009c2.jsonl: 16 entries ({'principle': 13, 'knowledge': 3}) from 3 comments ({'context': 2, 'learnable': 1}), $0.68"}
 {"time": "2026-11-24T00:00:02+00:00", "step": "discard", "name": "v0009c2"}
-{"time": "2026-11-24T00:01:02+00:00", "step": "judge", "reviewer": "p5e1d195f+v0008@high-rc-ms", "runs": 1, "cost": 0.15, "covered": 0, "to_distill": 0, "resolved": 0, "no_gt": 0}
+{"time": "2026-11-24T00:01:02+00:00", "step": "judge", "reviewer": "p5e1d195f+v0008@high-rc#ms", "runs": 1, "cost": 0.15, "covered": 0, "to_distill": 0, "resolved": 0, "no_gt": 0}
 {"time": "2026-11-24T00:01:34+00:00", "step": "distill", "name": "v0009c3", "parent": 8, "comments": 3, "not_rulable": 2, "summary": "rules/v0009c3.jsonl: 15 entries ({'principle': 13, 'knowledge': 2}) from 3 comments ({'context': 2, 'unconfirmed': 1}), $0.07"}
 {"time": "2026-11-24T00:01:35+00:00", "step": "vet", "name": "v0009c3", "verdict": "PASS", "cost": 0.0, "version": 8, "resolved": 0, "failed": 1, "needs_human": 0}
 {"time": "2026-11-24T00:02:00+00:00", "step": "distill", "name": "v0009c4", "parent": 8, "comments": 1, "not_rulable": 1, "summary": "rules/v0009c4.jsonl: 15 entries ({'principle': 13, 'knowledge': 2}) from 1 comments ({'not_issue': 1}), $0.06"}
 {"time": "2026-11-24T00:02:00+00:00", "step": "vet", "name": "v0009c4", "verdict": "PASS", "cost": 0.0, "version": 8, "resolved": 0, "failed": 0, "needs_human": 0}
-{"time": "2026-11-24T00:16:11+00:00", "step": "judge", "reviewer": "p5e1d195f+v0008@high-rc-ms", "runs": 8, "cost": 1.97, "covered": 18, "to_distill": 21, "resolved": 0, "no_gt": 0}
+{"time": "2026-11-24T00:16:11+00:00", "step": "judge", "reviewer": "p5e1d195f+v0008@high-rc#ms", "runs": 8, "cost": 1.97, "covered": 18, "to_distill": 21, "resolved": 0, "no_gt": 0}
 {"time": "2026-11-24T00:20:10+00:00", "step": "distill", "name": "v0009c5", "parent": 8, "comments": 21, "not_rulable": 0, "summary": "rules/v0009c5.jsonl: 24 entries ({'principle': 22, 'knowledge': 2}) from 21 comments ({'learnable': 21}), $2.15"}
 {"time": "2026-11-24T00:27:23+00:00", "step": "promote", "version": 9, "parent": 8, "by": "vet", "from": "v0009c5"}
 {"time": "2026-11-24T00:27:23+00:00", "step": "vet", "name": "v0009c5", "verdict": "FAIL", "cost": 9.06, "version": 9, "resolved": 14, "failed": 7, "needs_human": 0}
 {"time": "2026-11-24T00:28:55+00:00", "step": "distill", "name": "v0010c1", "parent": 9, "comments": 7, "not_rulable": 0, "summary": "rules/v0010c1.jsonl: 24 entries ({'principle': 22, 'knowledge': 2}) from 7 comments ({'learnable': 7}), $1.13"}
 {"time": "2026-11-24T00:30:27+00:00", "step": "promote", "version": 10, "parent": 9, "by": "vet", "from": "v0010c1"}
 {"time": "2026-11-24T00:30:27+00:00", "step": "vet", "name": "v0010c1", "verdict": "FAIL", "cost": 1.13, "version": 10, "resolved": 6, "failed": 0, "needs_human": 1}
-{"time": "2026-11-24T00:44:49+00:00", "step": "judge", "reviewer": "p5e1d195f+v0010@high-rc-ms", "runs": 8, "cost": 1.54, "covered": 20, "to_distill": 15, "resolved": 0, "no_gt": 0, "cited_helpful": 10, "cited_harmful": 0}
+{"time": "2026-11-24T00:44:49+00:00", "step": "judge", "reviewer": "p5e1d195f+v0010@high-rc#ms", "runs": 8, "cost": 1.54, "covered": 20, "to_distill": 15, "resolved": 0, "no_gt": 0, "cited_helpful": 10, "cited_harmful": 0}
 {"time": "2026-11-24T00:47:49+00:00", "step": "distill", "name": "v0011c1", "parent": 10, "comments": 15, "not_rulable": 2, "summary": "rules/v0011c1.jsonl: 31 entries ({'principle': 28, 'knowledge': 3}) from 15 comments ({'learnable': 13, 'context': 2}), $1.93"}
 {"time": "2026-11-24T00:50:35+00:00", "step": "promote", "version": 11, "parent": 10, "by": "vet", "from": "v0011c1"}
 {"time": "2026-11-24T00:50:35+00:00", "step": "vet", "name": "v0011c1", "verdict": "PASS", "cost": 3.05, "version": 11, "resolved": 13, "failed": 0, "needs_human": 0}
@@ -64,8 +64,8 @@
 {"time": "2026-11-24T01:48:12+00:00", "step": "compress", "name": "v0014c1", "parent": 13, "retired": 2, "cost": 0.79, "summary": "25 entries, 3324 words (from 26, 3445); 2 retired; $0.79"}
 {"time": "2026-11-24T01:49:02+00:00", "step": "promote", "version": 14, "parent": 13, "by": "vet", "from": "v0014c1"}
 {"time": "2026-11-24T01:49:02+00:00", "step": "vet", "name": "v0014c1", "verdict": "PASS", "cost": 0.59, "version": 14, "resolved": 0, "failed": 0, "needs_human": 0}
-{"time": "2026-11-24T02:23:19+00:00", "step": "judge", "reviewer": "p5e1d195f+v0010@high-rc-ms", "runs": 1, "cost": 0.0, "covered": 0, "to_distill": 3, "resolved": 0, "no_gt": 0, "cited_helpful": 0, "cited_harmful": 0}
-{"time": "2026-11-24T18:00:49+00:00", "step": "judge", "reviewer": "p8ac175c5+v0014@high-rc-ms", "runs": 16, "cost": 0.95, "covered": 20, "to_distill": 17, "resolved": 0, "no_gt": 0, "cited_helpful": 34, "cited_harmful": 0}
+{"time": "2026-11-24T02:23:19+00:00", "step": "judge", "reviewer": "p5e1d195f+v0010@high-rc#ms", "runs": 1, "cost": 0.0, "covered": 0, "to_distill": 3, "resolved": 0, "no_gt": 0, "cited_helpful": 0, "cited_harmful": 0}
+{"time": "2026-11-24T18:00:49+00:00", "step": "judge", "reviewer": "p8ac175c5+v0014@high-rc#ms", "runs": 16, "cost": 0.95, "covered": 20, "to_distill": 17, "resolved": 0, "no_gt": 0, "cited_helpful": 34, "cited_harmful": 0}
 {"time": "2026-11-24T18:04:41+00:00", "step": "distill", "name": "v0015c1", "parent": 14, "comments": 17, "not_rulable": 2, "summary": "rules/v0015c1.jsonl: 42 entries ({'principle': 39, 'knowledge': 3}) from 17 comments ({'learnable': 12, 'unconfirmed': 3, 'context': 1, 'not_issue': 1}), $1.26"}
 {"time": "2026-11-24T18:07:21+00:00", "step": "promote", "version": 15, "parent": 14, "by": "vet", "from": "v0015c1"}
 {"time": "2026-11-24T18:07:21+00:00", "step": "vet", "name": "v0015c1", "verdict": "FAIL", "cost": 2.14, "version": 15, "resolved": 9, "failed": 6, "needs_human": 0}
@@ -76,29 +76,29 @@
 {"time": "2026-11-24T18:20:50+00:00", "step": "vet", "name": "v0017c1", "verdict": "FAIL", "cost": 1.9, "version": 16, "resolved": 0, "failed": 0, "needs_human": 1}
 {"time": "2026-11-24T18:22:46+00:00", "step": "human", "comment": "3634297415", "status": "not_rulable", "why": "a bare rename preference with no reason"}
 {"time": "2026-11-24T18:22:46+00:00", "step": "human", "comment": "3634297415", "status": "not_rulable", "why": "a bare rename preference with no reason"}
-{"time": "2026-11-24T20:44:59+00:00", "step": "judge", "reviewer": "p8ac175c5+v0016@high-rc-ms", "runs": 18, "cost": 0.0, "covered": 17, "to_distill": 15, "resolved": 0, "no_gt": 0, "cited_helpful": 29, "cited_harmful": 3}
+{"time": "2026-11-24T20:44:59+00:00", "step": "judge", "reviewer": "p8ac175c5+v0016@high-rc#ms", "runs": 18, "cost": 0.0, "covered": 17, "to_distill": 15, "resolved": 0, "no_gt": 0, "cited_helpful": 29, "cited_harmful": 3}
 {"time": "2026-11-24T20:51:20+00:00", "step": "distill", "name": "v0017c2", "parent": 16, "comments": 20, "not_rulable": 7, "summary": "rules/v0017c2.jsonl: 49 entries ({'principle': 46, 'knowledge': 3}) from 20 comments ({'learnable': 13, 'rejected': 4, 'not_issue': 2, 'context': 1}), $2.14"}
 {"time": "2026-11-24T20:54:55+00:00", "step": "promote", "version": 17, "parent": 16, "by": "vet", "from": "v0017c2"}
 {"time": "2026-11-24T20:54:55+00:00", "step": "vet", "name": "v0017c2", "verdict": "FAIL", "cost": 3.6, "version": 17, "resolved": 10, "failed": 3, "needs_human": 0}
 {"time": "2026-11-24T20:57:38+00:00", "step": "distill", "name": "v0018c1", "parent": 17, "comments": 3, "not_rulable": 0, "summary": "rules/v0018c1.jsonl: 49 entries ({'principle': 46, 'knowledge': 3}) from 3 comments ({'learnable': 3}), $1.13"}
 {"time": "2026-11-24T20:59:17+00:00", "step": "promote", "version": 18, "parent": 17, "by": "vet", "from": "v0018c1"}
 {"time": "2026-11-24T20:59:17+00:00", "step": "vet", "name": "v0018c1", "verdict": "FAIL", "cost": 1.11, "version": 18, "resolved": 2, "failed": 0, "needs_human": 1}
-{"time": "2026-11-24T21:14:25+00:00", "step": "judge", "reviewer": "p8ac175c5+v0018@high-rc-ms", "runs": 7, "cost": 2.5, "covered": 11, "to_distill": 33, "resolved": 0, "no_gt": 1, "cited_helpful": 25, "cited_harmful": 1}
+{"time": "2026-11-24T21:14:25+00:00", "step": "judge", "reviewer": "p8ac175c5+v0018@high-rc#ms", "runs": 7, "cost": 2.5, "covered": 11, "to_distill": 33, "resolved": 0, "no_gt": 1, "cited_helpful": 25, "cited_harmful": 1}
 {"time": "2026-11-24T21:20:56+00:00", "step": "distill", "name": "v0019c1", "parent": 18, "comments": 33, "not_rulable": 10, "summary": "rules/v0019c1.jsonl: 55 entries ({'principle': 51, 'knowledge': 4}) from 33 comments ({'learnable': 22, 'not_issue': 2, 'rejected': 7, 'contested': 1}), $2.79"}
 {"time": "2026-11-24T21:24:35+00:00", "step": "promote", "version": 19, "parent": 18, "by": "vet", "from": "v0019c1"}
 {"time": "2026-11-24T21:24:35+00:00", "step": "vet", "name": "v0019c1", "verdict": "FAIL", "cost": 2.95, "version": 19, "resolved": 16, "failed": 7, "needs_human": 0}
 {"time": "2026-11-24T21:29:22+00:00", "step": "distill", "name": "v0020c1", "parent": 19, "comments": 7, "not_rulable": 0, "summary": "rules/v0020c1.jsonl: 59 entries ({'principle': 55, 'knowledge': 4}) from 7 comments ({'learnable': 7}), $2.04"}
 {"time": "2026-11-24T21:32:41+00:00", "step": "promote", "version": 20, "parent": 19, "by": "vet", "from": "v0020c1"}
 {"time": "2026-11-24T21:32:41+00:00", "step": "vet", "name": "v0020c1", "verdict": "FAIL", "cost": 3.34, "version": 20, "resolved": 6, "failed": 0, "needs_human": 1}
-{"time": "2026-11-24T22:18:24+00:00", "step": "judge", "reviewer": "p8ac175c5+v0020@high-rc-ms", "runs": 6, "cost": 1.71, "covered": 2, "to_distill": 3, "resolved": 0, "no_gt": 1, "cited_helpful": 17, "cited_harmful": 3}
+{"time": "2026-11-24T22:18:24+00:00", "step": "judge", "reviewer": "p8ac175c5+v0020@high-rc#ms", "runs": 6, "cost": 1.71, "covered": 2, "to_distill": 3, "resolved": 0, "no_gt": 1, "cited_helpful": 17, "cited_harmful": 3}
 {"time": "2026-11-24T22:19:33+00:00", "step": "distill", "name": "v0021c1", "parent": 20, "comments": 3, "not_rulable": 2, "summary": "rules/v0021c1.jsonl: 60 entries ({'principle': 56, 'knowledge': 4}) from 3 comments ({'learnable': 1, 'contested': 1, 'context': 1}), $0.83"}
 {"time": "2026-11-24T22:20:12+00:00", "step": "promote", "version": 21, "parent": 20, "by": "vet", "from": "v0021c1"}
 {"time": "2026-11-24T22:20:12+00:00", "step": "vet", "name": "v0021c1", "verdict": "PASS", "cost": 0.24, "version": 21, "resolved": 1, "failed": 0, "needs_human": 0}
-{"time": "2026-11-24T22:35:41+00:00", "step": "judge", "reviewer": "p8ac175c5+v0021@high-rc-ms", "runs": 3, "cost": 1.13, "covered": 2, "to_distill": 2, "resolved": 0, "no_gt": 0, "cited_helpful": 11, "cited_harmful": 1}
+{"time": "2026-11-24T22:35:41+00:00", "step": "judge", "reviewer": "p8ac175c5+v0021@high-rc#ms", "runs": 3, "cost": 1.13, "covered": 2, "to_distill": 2, "resolved": 0, "no_gt": 0, "cited_helpful": 11, "cited_harmful": 1}
 {"time": "2026-11-24T22:36:47+00:00", "step": "distill", "name": "v0022c1", "parent": 21, "comments": 2, "not_rulable": 1, "summary": "rules/v0022c1.jsonl: 61 entries ({'principle': 57, 'knowledge': 4}) from 2 comments ({'not_issue': 1, 'learnable': 1}), $0.80"}
 {"time": "2026-11-24T22:37:11+00:00", "step": "promote", "version": 22, "parent": 21, "by": "vet", "from": "v0022c1"}
 {"time": "2026-11-24T22:37:11+00:00", "step": "vet", "name": "v0022c1", "verdict": "PASS", "cost": 0.26, "version": 22, "resolved": 1, "failed": 0, "needs_human": 0}
-{"time": "2026-11-24T23:14:15+00:00", "step": "judge", "reviewer": "p0eee5b79+v0022@high-rc-ms", "runs": 9, "cost": 5.77, "covered": 21, "to_distill": 19, "resolved": 0, "no_gt": 0, "cited_helpful": 46, "cited_harmful": 8}
+{"time": "2026-11-24T23:14:15+00:00", "step": "judge", "reviewer": "p0eee5b79+v0022@high-rc#ms", "runs": 9, "cost": 5.77, "covered": 21, "to_distill": 19, "resolved": 0, "no_gt": 0, "cited_helpful": 46, "cited_harmful": 8}
 {"time": "2026-11-24T23:14:15+00:00", "step": "requeue", "comments": ["3277049751", "3391365872", "4549810293:0", "3503034766", "3586414315", "3557008798", "3768204044", "5143626923:3"]}
 {"time": "2026-11-24T23:25:30+00:00", "step": "distill", "name": "v0023c1", "parent": 22, "comments": 27, "not_rulable": 2, "summary": "rules/v0023c1.jsonl: 75 entries ({'principle': 67, 'knowledge': 8}) from 27 comments ({'learnable': 25, 'context': 1, 'rejected': 1}), $3.62"}
 {"time": "2026-11-24T23:25:35+00:00", "step": "vet", "name": "v0023c1", "verdict": "INCOMPLETE", "cost": 0.0}
@@ -110,7 +110,7 @@
 {"time": "2026-11-24T23:51:21+00:00", "step": "distill", "name": "v0025c1", "parent": 24, "comments": 7, "not_rulable": 0, "summary": "rules/v0025c1.jsonl: 75 entries ({'principle': 67, 'knowledge': 8}) from 7 comments ({'learnable': 7}), $1.60"}
 {"time": "2026-11-24T23:52:36+00:00", "step": "promote", "version": 25, "parent": 24, "by": "vet", "from": "v0025c1"}
 {"time": "2026-11-24T23:52:36+00:00", "step": "vet", "name": "v0025c1", "verdict": "PASS", "cost": 1.1, "version": 25, "resolved": 6, "failed": 0, "needs_human": 1}
-{"time": "2026-11-25T00:20:07+00:00", "step": "judge", "reviewer": "p30fca59f+v0025@high-rc-ms", "runs": 8, "cost": 4.68, "covered": 14, "to_distill": 38, "resolved": 0, "no_gt": 0, "cited_helpful": 58, "cited_harmful": 7}
+{"time": "2026-11-25T00:20:07+00:00", "step": "judge", "reviewer": "p30fca59f+v0025@high-rc#ms", "runs": 8, "cost": 4.68, "covered": 14, "to_distill": 38, "resolved": 0, "no_gt": 0, "cited_helpful": 58, "cited_harmful": 7}
 {"time": "2026-11-25T00:20:11+00:00", "step": "requeue", "comments": ["3586414315"]}
 {"time": "2026-11-25T00:28:09+00:00", "step": "distill", "name": "v0026c1", "parent": 25, "comments": 39, "not_rulable": 6, "summary": "rules/v0026c1.jsonl: 86 entries ({'principle': 75, 'knowledge': 11}) from 39 comments ({'not_issue': 4, 'learnable': 33, 'rejected': 2}), $4.17"}
 {"time": "2026-11-25T00:35:24+00:00", "step": "promote", "version": 26, "parent": 25, "by": "vet", "from": "v0026c1"}
@@ -129,7 +129,7 @@
 {"time": "2026-11-25T19:27:50+00:00", "step": "vet", "name": "v0030c1", "verdict": "INCOMPLETE", "cost": 0.0}
 {"time": "2026-11-25T19:29:29+00:00", "step": "promote", "version": 30, "parent": 29, "by": "vet", "from": "v0030c1"}
 {"time": "2026-11-25T19:29:29+00:00", "step": "vet", "name": "v0030c1", "verdict": "NONE KEPT", "cost": 0.46, "version": 30, "resolved": 0, "failed": 0, "needs_human": 0}
-{"time": "2026-11-25T19:34:33+00:00", "step": "judge", "reviewer": "p9f689d0a+v0030@high-rc-ms", "runs": 2, "cost": 1.11, "covered": 9, "to_distill": 4, "resolved": 0, "no_gt": 0, "cited_helpful": 29, "cited_harmful": 1}
+{"time": "2026-11-25T19:34:33+00:00", "step": "judge", "reviewer": "p9f689d0a+v0030@high-rc#ms", "runs": 2, "cost": 1.11, "covered": 9, "to_distill": 4, "resolved": 0, "no_gt": 0, "cited_helpful": 29, "cited_harmful": 1}
 {"time": "2026-11-25T19:34:41+00:00", "step": "requeue", "comments": ["5143626923:3"]}
 {"time": "2026-11-25T19:38:58+00:00", "step": "distill", "name": "v0031c1", "parent": 30, "comments": 5, "not_rulable": 0, "summary": "rules/v0031c1.jsonl: 111 entries ({'principle': 98, 'knowledge': 13}) from 5 comments ({'learnable': 5}), $1.81"}
 {"time": "2026-11-25T19:43:14+00:00", "step": "promote", "version": 31, "parent": 30, "by": "vet", "from": "v0031c1"}
@@ -225,3 +225,4 @@
 {"time": "2026-11-29T17:44:02+00:00", "step": "promote", "version": 50, "parent": 49, "by": "vet", "from": "v0050c1"}
 {"time": "2026-11-29T17:44:02+00:00", "step": "vet", "name": "v0050c1", "verdict": "PARTLY KEPT", "cost": 1.31, "version": 50, "resolved": 1, "failed": 0, "needs_human": 1}
 {"time": "2026-11-29T17:46:57+00:00", "step": "retain", "reviewer": "p9d739cd4+v0050@medium-ro", "cost": 1.35, "retained": 0, "requeued": 1, "unretained": 0, "needs_human": 0, "unknown": 0, "by_tier": {"major+": "0/1", "minor": "0/0", "nit": "0/0", "none": "0/0"}}
+{"time": "2026-11-30T22:00:14+00:00", "step": "migrate", "what": "reviewer suffix -ms -> #ms", "names": 1039, "dirs": 22}

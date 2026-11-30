@@ -88,7 +88,7 @@ def setup(monkey: dict, cfg: Config) -> dict:
     vet.replay_cases = fake_replay
     vet.load_gold = lambda cfg_: (ss, cm)
     vet.load_rules = lambda name: {"n1": NEW, "b0": OLD}[name]
-    vet.book_meta = lambda name: {"base": "b0", "runs": "p1+b0@high-ms"}
+    vet.book_meta = lambda name: {"base": "b0", "runs": "p1+b0@high-rc"}
     vet.REPORTS = pathlib.Path(tempfile.mkdtemp(dir=TMP))
     return made
 
