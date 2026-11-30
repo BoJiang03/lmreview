@@ -20,7 +20,7 @@ import subprocess
 import unicodedata
 
 from . import llm
-from .settings import get
+from .config import get
 
 # files an agent reads as its instructions: a PR must not change what the reviewer is told
 INSTRUCTION_FILE = re.compile(r"(^|/)(CLAUDE(\.local)?\.md|AGENTS\.md|GEMINI\.md|\.cursorrules|\.claude/.*|\.cursor/.*)$")

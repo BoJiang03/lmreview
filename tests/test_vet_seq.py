@@ -13,7 +13,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from lmreview import runs, vet  # noqa: E402
 from lmreview.config import Config  # noqa: E402
-from lmreview.regress import run_tag  # noqa: E402
+from lmreview.vet import run_tag  # noqa: E402
 from lmreview.score import JUDGE  # noqa: E402
 
 TMP = "/home/bo/.claude/jobs/63e1ad63/tmp"
@@ -83,9 +83,9 @@ def setup(monkey: dict, cfg: Config) -> dict:
                          "verdicts": []})
         return rows, spent
 
-    monkey.update({"replay": vet.replay, "load_gold": vet.load_gold, "load_rules": vet.load_rules,
+    monkey.update({"replay_cases": vet.replay_cases, "load_gold": vet.load_gold, "load_rules": vet.load_rules,
                    "book_meta": vet.book_meta, "REPORTS": vet.REPORTS})
-    vet.replay = fake_replay
+    vet.replay_cases = fake_replay
     vet.load_gold = lambda cfg_: (ss, cm)
     vet.load_rules = lambda name: {"n1": NEW, "b0": OLD}[name]
     vet.book_meta = lambda name: {"base": "b0", "runs": "p1+b0@high-ms"}

@@ -14,7 +14,7 @@ import re
 
 from .history import AI_MARK
 from .provenance import QUOTE
-from .schema import SEVERITIES, Finding, Location, parse_findings
+from .schema import SEVERITIES, Finding, Location
 
 SHOW_SOURCES = 3  # source comments listed per rule
 HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")

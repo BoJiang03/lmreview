@@ -111,7 +111,7 @@ def dataset(cfg: Config) -> None:
 
 def test_judge_runs_rep() -> None:
     from lmreview.score import judge_runs
-    from lmreview.settings import get
+    from lmreview.config import get
     cfg = tmp_cfg()
     dataset(cfg)
     f = {"id": "f1", "severity": "minor", "scope": "pr", "title": "t"}

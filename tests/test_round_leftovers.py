@@ -13,7 +13,7 @@ TMP = tempfile.gettempdir()
 os.environ["LMREVIEW_STATE"] = tempfile.mkdtemp(prefix="lmr-state-", dir=TMP)  # before importing state
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
-from lmreview import replay as replay_mod, state  # noqa: E402
+from lmreview import runs, state  # noqa: E402
 from lmreview.config import Config  # noqa: E402
 
 
@@ -27,14 +27,14 @@ def test_round_takes_leftovers() -> None:
     patched = {"judge": lambda *a, **k: "judged", "confirm_misses": lambda *a, **k: ("confirmed", 0.0),
                "requeue_parked": lambda **k: set(), "pick_samples": lambda prs, cfg=None: prs, "compress_if_big": lambda *a, **k: [],
                "distill_step": lambda prs, **k: seen.append(set(prs)) or "distilled", "status": lambda: ""}
-    old = {k: getattr(state, k) for k in patched} | {"replay": replay_mod.replay}
+    old = {k: getattr(state, k) for k in patched} | {"replay": runs.replay}
     for k, v in patched.items():
         setattr(state, k, v)
-    replay_mod.replay = lambda *a, **k: 0.0
+    runs.replay = lambda *a, **k: 0.0
     try:
         state.round_(["1:" + "a" * 8], 0, 0, 0, 0, confirm_cost=0, cfg=cfg)
     finally:
-        replay_mod.replay = old.pop("replay")
+        runs.replay = old.pop("replay")
         for k, v in old.items():
             setattr(state, k, v)
     assert seen == [{1, 9}], seen

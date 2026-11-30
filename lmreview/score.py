@@ -17,9 +17,7 @@ import pathlib
 from . import llm
 from .progress import note
 from .annotate import annotate, point_comments, points
-from .config import Config
-from .settings import get
-from .project import localize_module
+from .config import Config, get, localize_module
 from .reviewer import prompt_template
 from .schema import load_findings
 from .workspace import TOOLS, cached_pr, pr_meta, sample_workspace
@@ -244,4 +242,4 @@ def judge_runs(cfg: Config, reviewer: str, prs: set[int] | None, split: str, max
                  f"human comments found (${sc.get('cost', 0):.2f}, total ${cost:.2f} of ${max_cost:.0f})")
     return out, cost
 
-localize_module(globals())  # the prompts above name the project of [project] (project.py)
+localize_module(globals())  # the prompts above name the project of [project] (config.py)

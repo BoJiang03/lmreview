@@ -14,7 +14,7 @@ TMP = tempfile.gettempdir()
 os.environ["LMREVIEW_STATE"] = tempfile.mkdtemp(prefix="lmr-state-", dir=TMP)  # before importing state
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
-from lmreview import replay as replay_mod, runs, score, state  # noqa: E402
+from lmreview import runs, score, state  # noqa: E402
 from lmreview.config import Config  # noqa: E402
 
 RV = "p1234abcd+v0001@high-ms"
@@ -57,12 +57,12 @@ def test_confirm_misses() -> None:
         calls.append(("judge", reviewer, sorted(prs), rep))
         return [], 0.3
 
-    old = replay_mod.replay, score.judge_runs
-    replay_mod.replay, score.judge_runs = fake_replay, fake_judge
+    old = runs.replay, score.judge_runs
+    runs.replay, score.judge_runs = fake_replay, fake_judge
     try:
         line, cost = state.confirm_misses(RV, [11, 12, 21, 99], 10.0, cfg)
     finally:
-        replay_mod.replay, score.judge_runs = old
+        runs.replay, score.judge_runs = old
     assert line == "confirm: 3 misses, 1 flaky, $1.00, 1 unconfirmed", line
     assert abs(cost - 1.0) < 1e-9
     assert calls[0][:3] == (RV, ["1:aaaaaaaa", "2:bbbbbbbb"], 2) and calls[1] == ("judge", RV, [1, 2], 2), calls

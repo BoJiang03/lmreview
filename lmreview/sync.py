@@ -15,9 +15,8 @@ import json
 import subprocess
 
 from . import dataset
-from .config import Config
+from .config import Config, get
 from .github import PR_Q, REPO_NAME, REPO_OWNER, fetch_edits, gh_graphql
-from .settings import get
 from .workspace import ensure_clone
 
 SEARCH_Q = """

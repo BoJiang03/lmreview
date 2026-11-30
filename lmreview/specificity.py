@@ -16,7 +16,7 @@ import json
 import pathlib
 import re
 
-from .project import NAME
+from .config import NAME
 
 CODE = re.compile(r"`([^`\n]{3,80})`")
 IDENT = re.compile(r"\b(?:[A-Za-z_][A-Za-z0-9]*_[A-Za-z0-9_]+|[a-z]+[A-Z][A-Za-z0-9]+|[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+){1,})\b")
@@ -116,7 +116,7 @@ expect: {expect}"""
 def judge(entry: dict, effort: str = "low") -> dict:
     """One small model call: {"verdict": "class" | "specific", "why", "cost"} ("error" when unparsable)."""
     from . import llm
-    from .settings import get
+    from .config import get
     note = ("This entry is project knowledge: it may name the project's own APIs, modules and conventions, "
             "as long as the fact holds across changes, not only for the one change it came from.\n\n"
             if entry.get("kind") == "knowledge" else "")

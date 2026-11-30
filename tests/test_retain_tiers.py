@@ -14,7 +14,7 @@ TMP = tempfile.gettempdir()
 os.environ["LMREVIEW_STATE"] = tempfile.mkdtemp(prefix="lmr-state-", dir=TMP)  # before importing state
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
-from lmreview import replay as replay_mod, runs, score, state  # noqa: E402
+from lmreview import runs, score, state  # noqa: E402
 from lmreview.config import Config  # noqa: E402
 
 S = {"pr": 7, "commit": "c" * 40}
@@ -33,8 +33,8 @@ def test_retain_tiers() -> None:
         str(c): [{"text": "t", "type": "change_request", "severity": v[0]}] for c, v in CASES.items()}}))
     state.save_ledger({c: {"comment": c, "pr": 7, "commit": S["commit"], "status": "resolved", "reviewer": "x",
                            "tries": [], **({"retain_requeues": v[2]} if v[2] else {})} for c, v in CASES.items()})
-    old = replay_mod.replay, score.judge_runs, runs.hits, state._retain_why, state.load_book
-    replay_mod.replay = lambda *a, **k: 0.0
+    old = runs.replay, score.judge_runs, runs.hits, state._retain_why, state.load_book
+    runs.replay = lambda *a, **k: 0.0
     score.judge_runs = lambda *a, **k: ([], 0.0)
     runs.hits = lambda rv, smp, c, cfg: (CASES[c][1], 2)
     state._retain_why = lambda *a: "why"
@@ -42,7 +42,7 @@ def test_retain_tiers() -> None:
     try:
         line = state.retain_step({7}, 1.0, 2, cfg=cfg, reviewer="p1+v0001@medium-rc")
     finally:
-        replay_mod.replay, score.judge_runs, runs.hits, state._retain_why, state.load_book = old
+        runs.replay, score.judge_runs, runs.hits, state._retain_why, state.load_book = old
     rows = state.ledger()
     got = {c: ("retained" if r.get("retained") else "unretained" if r.get("unretained") else r["status"].replace("to_distill", "requeued"))
            for c, r in rows.items()}

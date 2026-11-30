@@ -17,7 +17,7 @@ ground truth. Layout (lmreview/state/, versioned in git):
     log.jsonl              one line per step: review / judge / distill / vet / promote / rollback
 
 Configuration lives in git, edited by people: the prompts (lmreview/prompts/reviewer.md, rulecheck.md,
-rulepick.md) and lmreview/config.toml (see settings.py). Runs and scores stay in <data>/runs and
+rulepick.md) and lmreview/config.toml (see config.py). Runs and scores stay in <data>/runs and
 <data>/scores (not in git), under the reviewer name `p<sha8>+vNNNN@<effort>-rc`, so a new
 prompt, book or review setting never mixes with old runs. Each version's meta records the settings
 that made it.
@@ -37,9 +37,8 @@ import shutil
 
 from typing import Callable, Iterator
 
-from .config import PROMPTS, RULES, Config
+from .config import Config, get, PROMPTS, RULES, settings
 from .annotate import TIERS, cid_of, entry_severity, norm, severities, tier
-from .settings import get, settings
 from .progress import note, step
 
 STATE = pathlib.Path(os.environ.get("LMREVIEW_STATE") or get("paths", "state")
@@ -384,7 +383,7 @@ def requeue_parked(max_cost: float = 0.5, cfg: Config | None = None) -> set[int]
       when one of them was not actually tested on it in its current text (tested_entries).
     A person's decision (a note starting "human") is never reopened."""
     from .distill import COVERAGE, BATCH, _ask, _fmt, _id
-    from .budget import capped_map
+    from .parallel import capped_map
     from .score import load_gold
     cfg, rows = cfg or Config(), ledger()
     parked = [r for r in rows.values() if r["status"] == "needs_human" and r.get("requeues", 0) < MAX_REQUEUES
@@ -1032,7 +1031,7 @@ def confirm_misses(rv: str, new: list[int | str], max_cost: float, cfg: Config |
     Returns:
         ("confirm: N misses, K flaky, $X" [+ ", U unconfirmed"], cost).
     """
-    from .replay import est_cost, replay, run_path
+    from .runs import est_cost, replay, run_path
     from .runs import cached, hits
     from .score import EST_COST, judge_runs, load_gold
     cfg = cfg or Config()
@@ -1150,7 +1149,7 @@ def retain_step(prs: set[int] | None = None, max_cost: float | None = None, reps
     How often it must be caught and how often it goes back depend on its tier ([tiers] retain_need,
     retain_requeues): past its requeues a major+ row goes to a person (needs_human); a minor / nit row stays
     learned, marked "unretained". Rows caught often enough get "retained"."""
-    from .replay import replay
+    from .runs import replay
     from .runs import hits
     from .score import judge_runs
     cfg = cfg or Config()
@@ -1271,7 +1270,7 @@ def round_(prs: list[int | str], review_cost: float | None = None, judge_cost: f
         b[k] if v is None else v for k, v in (("review", review_cost), ("judge", judge_cost),
                                              ("distill", distill_cost), ("vet", vet_cost),
                                              ("confirm", confirm_cost)))
-    from .replay import replay
+    from .runs import replay
     rv = reviewer()
     prs = pick_samples(prs, cfg)
     out = []

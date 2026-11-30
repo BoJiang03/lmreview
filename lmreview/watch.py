@@ -48,10 +48,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Iterator
 
-from .config import _CACHE
+from .config import _CACHE, get
 from . import github, handoff
 from .github import gh_graphql
-from .settings import get
 
 PKG_ROOT = pathlib.Path(__file__).resolve().parent.parent  # what `python -m lmreview` needs on PYTHONPATH
 GENERIC = pathlib.Path(__file__).resolve().parent / "prompts" / "generic"

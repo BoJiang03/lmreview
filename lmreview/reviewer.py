@@ -14,10 +14,8 @@ from typing import Callable
 
 from . import github, llm
 from .annotate import cid_of
-from .ensemble import ensemble
-from .config import Config
-from .settings import get
-from .project import NAME, localize_module
+from .parallel import ensemble
+from .config import Config, get, localize_module, NAME
 from .state import book_path, part_path, prompt_params, prompt_path
 from .schema import SCHEMA_VERSION, SEVERITIES, Finding, SchemaError, cites, load_findings, parse_findings, to_dicts
 from .workspace import TOOLS, live_workspace, pr_meta
@@ -771,4 +769,4 @@ def to_markdown(r: dict) -> str:
         out += [x for f in rest for x in item(f)] + ["</details>"]
     return "\n".join(out)
 
-localize_module(globals())  # the prompts above name the project of [project] (project.py)
+localize_module(globals())  # the prompts above name the project of [project] (config.py)

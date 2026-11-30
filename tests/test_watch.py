@@ -163,8 +163,8 @@ def test_generic_project() -> None:
         text = (home / "prompts" / f).read_text().format(**{k: "X" for k in keys})
         assert "@" not in text.replace("@{", "") and "LMCache" not in text and "lmcache" not in text, f
     assert 'of Foo (a "web" framework).' in (home / "prompts" / "reviewer.md").read_text()
-    code = ("import sys; sys.path.insert(0, '.'); from lmreview import config, state, distill, reviewer, settings; "
-            "print(config.PROMPTS, state.prompt_id(), settings.get('project', 'name'), "
+    code = ("import sys; sys.path.insert(0, '.'); from lmreview import config, state, distill, reviewer, config; "
+            "print(config.PROMPTS, state.prompt_id(), config.get('project', 'name'), "
             "any('LMCache' in v for m in (distill, reviewer) for k, v in vars(m).items() if k.isupper() and isinstance(v, str)))")
     env = {**os.environ, **watch.env_for(home, "o/r")}
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True)

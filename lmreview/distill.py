@@ -35,14 +35,11 @@ import tempfile
 from collections.abc import Callable
 
 from . import llm
-from .budget import capped_map
-from .config import Config
-from .project import localize_module
+from .parallel import capped_map, ensemble
+from .config import Config, get, localize_module
 from .schema import cites as finding_rules
 from .annotate import cid_of, norm
-from .settings import get
 from .state import book_path
-from .ensemble import ensemble
 from .progress import note
 from .score import load_gold, refuted
 
@@ -2046,4 +2043,4 @@ def distill(out: str, base: str, misses_of: str, comments: list[int | str], effo
     return (f"rules/{out}.jsonl: {len(rules)} entries ({dict(C.Counter(r['kind'] for r in rules))}) from "
             f"{len(cs)} comments ({dict(kinds)}), ${spent:.2f}")
 
-localize_module(globals())  # the prompts above name the project of [project] (project.py)
+localize_module(globals())  # the prompts above name the project of [project] (config.py)

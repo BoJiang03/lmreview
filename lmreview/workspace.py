@@ -22,10 +22,8 @@ import uuid
 import subprocess
 from collections.abc import Iterator
 
-from .asof import as_of
-from .config import REPO_URLS, Config
-from .history import format_history
-from .settings import get
+from .history import as_of, format_history
+from .config import Config, get, REPO_URLS
 
 TOOLS = "Read,Grep,Glob"
 

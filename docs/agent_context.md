@@ -32,7 +32,7 @@ cwd, curl, web fetch and subagents (probe, 2026-11-09). Runs made before the har
 
 | | Reviewer | Judge |
 | --- | --- | --- |
-| PR number, title, description (replay: as they read at t0, from GitHub's edit history; see `lmreview/asof.py`) | yes | yes |
+| PR number, title, description (replay: as they read at t0, from GitHub's edit history; see `lmreview/history.py`) | yes | yes |
 | Task | review C; read CLAUDE.md/AGENTS.md if present | classify human comments, match them to AI findings, judge each AI finding's validity against the code |
 | Human reviews on C (gold) | **no** | yes |
 | AI findings | — | yes |

@@ -21,7 +21,7 @@ import json
 import sys
 
 from .reviewer import DEFAULT_REVIEWER
-from .settings import get
+from .config import get
 
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 

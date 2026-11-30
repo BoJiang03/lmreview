@@ -8,7 +8,7 @@
 3. build_samples -> <data>/dataset/samples.jsonl: one sample per (PR, commit a human reviewed).
    Gold = every human (non-author, non-bot) review on that commit: inline thread roots + substantive
    review bodies (PR conversation comments have no commit). History = the discussion visible before the
-   first human review on that commit. The commit is the PR head the reviewer saw (asof.commit_at): GitHub's
+   first human review on that commit. The commit is the PR head the reviewer saw (history.commit_at): GitHub's
    commit for a review can be one pushed after it; comments whose head cannot be found are left out. A
    sample whose gold is only approving review bodies is "approval_only" (replays skip it by default).
 """
@@ -21,11 +21,9 @@ import pathlib
 import re
 import subprocess
 
-from .asof import commit_at
-from .config import Config
+from .history import AI_MARK, commit_at, format_history
+from .config import Config, get
 from .github import REPO_NAME, REPO_OWNER
-from .history import AI_MARK, format_history
-from .settings import get
 
 BATCH = 40  # commits per git fetch
 

@@ -92,7 +92,7 @@ def fetch_pr(n: int) -> dict:
 
 
 # Edit and push history, so a replay can show text and code as they were at review time
-# (see lmreview/asof.py).
+# (see history.as_of).
 # Pass 1 finds which texts were ever edited; pass 2 pulls the versions of just those.
 EDITED_Q = """
 query($owner: String!, $name: String!, $n: Int!) {
