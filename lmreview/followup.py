@@ -237,13 +237,20 @@ def progress_lines(r: dict, md: bool = True) -> list[str]:
     line = lambda it: (f"- **{it['status']}** [{it.get('severity')}] {it.get('title')}"  # noqa: E731
                        + (f": {it['note']}" if it.get("note") else ""))
     items = sorted(fu["items"], key=lambda x: order.get(x["status"], 9))
-    live = [it for it in items if it["status"] not in CLOSED]  # still to act on: in view
+    live = [it for it in items if it["status"] not in CLOSED]  # still to act on
     done = [it for it in items if it["status"] in CLOSED]      # settled: folded
-    out += [line(it) for it in live]
+    held = [it for it in live if it["status"] != "open"]       # disputed: in view, people decide
+    still = [it for it in live if it["status"] == "open"]      # open: folded too (their threads are on the PR)
+    out += [line(it) for it in held]
+    if still:
+        sev = sum(it.get("severity") in ("blocker", "major") for it in still)
+        out += (["", ""] if held else []) + [f"<details><summary>{len(still)} open"
+                                             + (f" ({sev} blocker/major)" if sev else "") + "</summary>", ""] \
+            + [line(it) for it in still] + ["", "</details>"]
     if done:
         label = ", ".join(f"{sum(it['status'] == s for it in done)} {s}" for s in ("fixed", "withdrawn")
                           if any(it["status"] == s for it in done))
-        out += (["", ""] if live else []) + [f"<details><summary>{label}</summary>", ""] + [line(it) for it in done] \
+        out += ["", ""] + [f"<details><summary>{label}</summary>", ""] + [line(it) for it in done] \
             + ["", "</details>"]
     extra = []
     if fu.get("repeats"):
