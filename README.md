@@ -1,5 +1,14 @@
 # lmreview
 
+**Give it to your agent:** paste this line into Claude Code (or any agent that runs the `claude` CLI):
+
+```
+Install the lmreview skill: run `claude plugin marketplace add BoJiang03/lmreview` and `claude plugin install lmreview@lmreview`, then tell me to restart Claude Code so the skill loads.
+```
+
+Then ask in plain words: "lmreview <PR link>", "watch OWNER/NAME and review all its open PRs", "learn from the
+new reviews". The skill (`skills/lmreview/SKILL.md`) covers reviewing, following a repository, and learning.
+
 An AI pull-request reviewer for any GitHub repository, and the process that teaches it what that
 repository's reviewers ask for. Point it at a repository: it reviews pull requests, and it learns team
 rules from the team's own review comments, one rulebook per repository. Every rule a review cites links

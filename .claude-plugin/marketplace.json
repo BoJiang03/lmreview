@@ -1,11 +1,14 @@
 {
   "name": "lmreview",
-  "owner": { "name": "BoJiang03" },
+  "description": "lmreview: AI pull-request review that learns each repository's own review rules",
+  "owner": {
+    "name": "BoJiang03"
+  },
   "plugins": [
     {
       "name": "lmreview",
       "source": "./",
-      "description": "AI pull-request review for any GitHub repository, with rules learned from its own reviewers (the review command only reads GitHub)"
+      "description": "AI pull-request review for any GitHub repository, with rules learned from its own reviewers: review a PR, follow a repository, teach the reviewer"
     }
   ]
 }
