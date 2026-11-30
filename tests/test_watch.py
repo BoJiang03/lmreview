@@ -634,6 +634,29 @@ def test_post_review_once() -> None:
         ghreview.subprocess.run = real
 
 
+def test_submit_error_but_submitted() -> None:
+    """GitHub fails the submit call but submits the review anyway: it counts as posted; no flat review after it."""
+    home, _ = new_home()
+    out = home / "reviews" / "1-abc"
+    out.parent.mkdir(exist_ok=True)
+    for name, tag in ((".ghreview.json", "inline"), (".ghreview-flat.json", "flat")):
+        pathlib.Path(str(out) + name).write_text(json.dumps({"commit_id": "c", "body": tag, "comments": [], "refs": {}}))
+    gh = FakeGH(fail_submit=("inline",))
+
+    def call(cmd: list, **kw: object) -> subprocess.CompletedProcess:
+        if cmd[:3] == ["gh", "api", "repos/o/r/pulls/1/reviews/9"]:  # the review, read back after the error
+            gh.calls.append((cmd, None))
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({"id": 9, "state": "COMMENTED", "html_url": "R1"}), "")
+        return gh(cmd, **kw)
+    real, ghreview.subprocess.run = ghreview.subprocess.run, call
+    try:
+        assert ghreview.post_review("o/r", 1, out) == ("R1", "")
+    finally:
+        ghreview.subprocess.run = real
+    assert not [c for c, _ in gh.calls if "DELETE" in c]
+    assert sum(1 for c, i in gh.calls if c[-3:-2] and "/events" in " ".join(c)) == 1, gh.calls
+
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):

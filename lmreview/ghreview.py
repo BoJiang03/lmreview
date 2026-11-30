@@ -382,10 +382,15 @@ def post_payload(repo: str, n: int, payload: dict) -> tuple[dict | None, str]:
     s = subprocess.run(["gh", "api", "-X", "POST", f"repos/{repo}/pulls/{n}/reviews/{pending['id']}/events",
                         "--input", "-"], input=json.dumps({"event": "COMMENT", "body": render_refs(body, titles)}),
                        capture_output=True, text=True)
-    if s.returncode:
-        subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/pulls/{n}/reviews/{pending['id']}"],
-                       capture_output=True)
-        return None, "could not submit the review: " + (s.stderr or s.stdout).strip()[:300]
+    if s.returncode:  # GitHub can fail the call (a timeout on a large review) and still submit it: look first
+        g = subprocess.run(["gh", "api", f"repos/{repo}/pulls/{n}/reviews/{pending['id']}"], capture_output=True, text=True)
+        got = json.loads(g.stdout) if g.returncode == 0 else {}
+        if got.get("state") not in (None, "PENDING"):
+            s = subprocess.CompletedProcess(s.args, 0, g.stdout, "")
+        else:
+            subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/pulls/{n}/reviews/{pending['id']}"],
+                           capture_output=True)
+            return None, "could not submit the review: " + (s.stderr or s.stdout).strip()[:300]
     review = json.loads(s.stdout)
     note = f"{len(lost)} threads GitHub refused are in the summary" if lost else ""
     texts = [body] + [c["body"] for c in threads]
