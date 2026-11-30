@@ -42,15 +42,6 @@ DIFF = """diff --git a/x.py b/x.py
 """
 
 
-def test_changed_lines_and_fold() -> None:
-    """The new head's changed ranges; minor/nit outside them is folded, a missing diff folds nothing."""
-    ch = fu.changed_lines(DIFF)
-    assert ch == {"x.py": [(11, 13), (43, 43)]}
-    assert fu.on_changed(F("a", "x.py", 12), ch) and fu.on_changed(F("a", "x.py", 43), ch)
-    assert not fu.on_changed(F("a", "x.py", 30), ch) and not fu.on_changed(F("a", "y.py", 1), ch)
-    assert fu.on_changed(F("a", "y.py", 1), None) and fu.on_changed({"locations": []}, ch)
-
-
 def test_tracked_of_an_old_record() -> None:
     """A record made before follow-ups: its findings, all open, keyed by commit and id."""
     t = fu.tracked_of({"commit": "a" * 40, "findings": [F("1.f1", "x.py", 1)]})
@@ -95,16 +86,16 @@ def run_follow(track_answer: dict, groups: list) -> dict:
 
 
 def test_follow_up() -> None:
-    """Tracked statuses, a repeat dropped, a minor/nit on an unchanged line folded, a major there kept."""
+    """Tracked statuses, a repeat dropped, the other new findings kept as one set wherever they are."""
     out = run_follow({"aaaaaaaa:1.f1": {"status": "open", "note": "still at x.py:12"},
                       "aaaaaaaa:1.f2": {"status": "withdrawn", "note": "the author's naming is the project's"}},
                      [["1.aaaaaaaa:1.f1", "2.1.f1"], ["1.aaaaaaaa:1.f2"], ["2.1.f2"], ["2.1.f3"], ["2.1.f4"]])
-    assert [f["title"] for f in out["findings"]] == ["new line minor", "old line major"]
-    assert [f["title"] for f in out["folded"]] == ["old line nit"]
+    assert [f["title"] for f in out["findings"]] == ["old line nit", "new line minor", "old line major"]
+    assert "folded" not in out
     fu_ = out["followup"]
     assert fu_["counts"] == {"open": 1, "fixed": 1, "disputed": 0, "withdrawn": 1} and fu_["repeats"] == 1
     assert out["cost"] == 1.02
-    assert [t["key"] for t in out["tracked"]][3:] == ["bbbbbbbb:1.f3", "bbbbbbbb:1.f4", "bbbbbbbb:1.f2"]
+    assert [t["key"] for t in out["tracked"]][3:] == ["bbbbbbbb:1.f2", "bbbbbbbb:1.f3", "bbbbbbbb:1.f4"]
     ups = fu.thread_updates(out)
     assert len(ups) == 1 and ups[0]["thread"] == "T2" and ups[0]["resolve"] and "Withdrawn" in ups[0]["body"]
     lines = fu.progress_lines(out)
@@ -117,17 +108,20 @@ def test_failed_calls_keep_everything() -> None:
     """A tracking answer missing a key leaves its status; a failed grouping keeps every new finding."""
     out = run_follow({}, [])
     assert all(t["status"] == "open" for t in out["followup"]["items"] if t["key"] != "aaaaaaaa:1.f3")
-    assert len(out["findings"]) + len(out["folded"]) == 4 and fu.thread_updates(out) == []
+    assert len(out["findings"]) == 4 and fu.thread_updates(out) == []
 
 
 def test_pages_show_progress() -> None:
-    """The review page and the GitHub review body open with the progress and fold the folded ones."""
+    """The review page and the GitHub review body open with the progress; an old record's folded findings
+    are shown with the others."""
     out = run_follow({"aaaaaaaa:1.f1": {"status": "fixed", "note": "n"}}, [])
     r = {**out, "pr": 7, "title": "t", "base": "c" * 40, "reviewer": "", "repo": "o/r"}
     md = rv.to_markdown(r)
-    assert "Follow-up of the AI review" in md and "lines unchanged since the last review" in md
+    assert "Follow-up of the AI review" in md and "unchanged since" not in md
     body = ghreview.build(r, rv.load_findings(r), "", {}, "o/r")["body"]
-    assert "Follow-up of the AI review" in body and "new findings" in body and "unchanged since" in body
+    assert "Follow-up of the AI review" in body and "new findings" in body and "unchanged since" not in body
+    old = {**r, "folded": [F("9", "x.py", 30, "nit", "set apart once")]}
+    assert "set apart once" in rv.to_markdown(old) and "set apart once" in ghreview.build(old, rv.load_findings(old), "", {}, "o/r")["body"]
 
 
 def test_watch_follows_the_last_good_head() -> None:

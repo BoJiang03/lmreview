@@ -187,6 +187,8 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
         not sent to GitHub.
     """
     commit = r["commit"]
+    if r.get("folded"):  # a follow-up made before 2026-11-30 set some apart; they are findings like the others
+        fs = list(fs) + parse_findings(r["folded"])
     lines = commentable(diff) if inline else {}
     fs = sorted(fs, key=lambda f: SEVERITIES.index(f.severity))
     ids = {f.id for f in fs}
@@ -226,12 +228,6 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
             body += ["", f"<details><summary>{len(small)} minor/nit findings</summary>", ""]
             body += ["\n" + finding_text(f, rules, repo, commit, "", None, ids, book_url) for f in small]
             body += ["", "</details>"]
-    folded = parse_findings(r["folded"]) if r.get("folded") else []
-    if folded:
-        body += ["", f"<details><summary>{len(folded)} minor/nit findings on lines unchanged since the last review"
-                     "</summary>", ""]
-        body += ["\n" + finding_text(f, rules, repo, commit, "", None, ids, book_url) for f in folded]
-        body += ["", "</details>"]
     body += ["", "<sub>An AI review: it can be wrong, so reply on a comment that is, or resolve it. "
              + "Each finding says what it rests on: a team rule (learned from this team's past reviews) or "
                "general review (the reviewer's own judgement). "

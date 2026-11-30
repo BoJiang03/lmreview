@@ -106,8 +106,7 @@ lmreview watch start                          # every 10 minutes, in the backgro
     lists them. It ignores the watcher's range, posts by the `post` setting, learns nothing, and waits for a
     cycle in progress. Both share one record, so the watcher does not review again what was reviewed once.
 - **Follow-ups and stopping.** A new head of a reviewed PR gets a follow-up review: the earlier AI findings
-  are tracked (fixed / open / disputed / withdrawn, replied to in their threads), repeats are not raised again,
-  and new minor/nit on unchanged lines are folded. A PR is handed to people when two reviews in a row find no
+  are tracked (fixed / open / disputed / withdrawn, replied to in their threads), repeats are not raised again. A PR is handed to people when two reviews in a row find no
   blocker/major, when the author disputes one, or after `--max-rounds` (5) rounds: it is labeled
   `lmreview-ready` or `lmreview-needs-human` and not reviewed again on its own. `lmreview review N --prior
   REVIEW.json` runs a follow-up by hand. See docs/followup-review.md.

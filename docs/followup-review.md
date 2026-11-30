@@ -8,9 +8,8 @@ new head of PR n
  ├─ ① first review, as is      main review + rule check (deep review if labeled); never sees earlier findings
  ├─ ② track earlier findings   one call: each open earlier finding + the author's replies in its thread
  │                              → fixed / open / disputed (kept, left to maintainers) / withdrawn (we were wrong)
- ├─ ③ merge                    one grouping call over earlier (not fixed) + new findings:
- │                              a new finding that repeats an earlier one is not reported again
- └─ ④ fold                     new minor/nit on lines not changed since the last reviewed head: folded
+ └─ ③ merge                    one grouping call over earlier (not fixed) + new findings:
+                                a new finding that repeats an earlier one is not reported again
 ```
 
 Why this shape:
@@ -22,9 +21,10 @@ Why this shape:
   would follow them instead of looking on its own.
 - **② tracks progress.** The author sees which findings are settled; a finding the author disputes is
   answered once (upheld or withdrawn), never argued again.
-- **③ keeps a finding from being raised twice**, and ④ keeps the review from drip-feeding new nits on
-  code nobody touched: each round's minor/nit points are about what changed. Blocker/major are reported
-  wherever they are.
+- **③ keeps a finding from being raised twice.** The new findings are then one set, shown as in a first
+  review (by severity and team rule), wherever in the PR they are. (Until 2026-11-30 a step ④ set new
+  minor/nit on lines unchanged since the last head apart as "folded"; old records' `folded` are shown with
+  the other findings.)
 
 ## Data
 
@@ -33,12 +33,12 @@ Why this shape:
 - The author's replies: the review threads of our inline comments (blocker/major and findings citing a team
   rule; other minor/nit are listed in the summary, so they have no thread) (each carries `FINDING_MARK` with the
   finding id; the posted review id tells the round).
-- What changed: `git diff -U0 <last reviewed head> <head>` on the PR's files. A rebase also counts the
-  base's changes in those files as changed, which only folds less.
+- What changed: `git diff -U0 <last reviewed head> <head>`, given to the tracking call (②) as
+  `_followup/since_last_review.diff`.
 
 ## Output (`<out>.json`)
 
-- `findings`: the new findings only (repeats removed, folded ones moved to `folded`).
+- `findings`: the new findings only (repeats removed).
 - `followup`: earlier commits, each tracked finding's status and note, counts, cost.
 - `tracked`: what the next round starts from (earlier ones with their status + this round's new ones).
 

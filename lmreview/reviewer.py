@@ -727,6 +727,7 @@ def to_markdown(r: dict) -> str:
     fs = load_findings(r)
     if fs is None:
         return "\n".join(head + [f"Could not parse the reviewer output ({r.get('error')}):", "", r["raw"]])
+    fs += parse_findings(r["folded"]) if r.get("folded") else []  # a follow-up from before 2026-11-30 set these apart
     if not fs and not r.get("followup"):
         return "\n".join(head + ["No findings."])
     fs.sort(key=lambda f: SEVERITIES.index(f.severity))
@@ -774,11 +775,6 @@ def to_markdown(r: dict) -> str:
     if rest:
         out += [f"<details><summary>{len(rest)} minor/nit findings</summary>", ""]
         out += [x for f in rest for x in item(f)] + ["</details>"]
-    folded = load_findings({"findings": r.get("folded")}) if r.get("folded") else []
-    if folded:
-        out += ["", f"<details><summary>{len(folded)} minor/nit findings on lines unchanged since the last "
-                    "review</summary>", ""]
-        out += [x for f in folded for x in item(f)] + ["</details>"]
     return "\n".join(out)
 
 localize_module(globals())  # the prompts above name the project of [project] (project.py)

@@ -1,7 +1,7 @@
 """Follow-up review (docs/followup-review.md): a new head of a PR already reviewed gets the first review
 unchanged, plus what became of the earlier AI findings: tracked (fixed / open / disputed / withdrawn, from
-the code at the new head and the author's replies), merged with the new findings so none is raised twice,
-and new minor/nit on lines not changed since the last reviewed head folded.
+the code at the new head and the author's replies), merged with the new findings so none is raised twice.
+The new findings are one set, as in a first review: none is set apart by where it is.
 
 The first review is the case with no earlier record: nothing here runs.
 """
@@ -19,7 +19,6 @@ from .workspace import TOOLS, git_lock
 
 STATUSES = ("open", "fixed", "disputed", "withdrawn")
 CLOSED = ("fixed", "withdrawn")  # not checked again
-FOLD = ("minor", "nit")  # folded when on lines the new head did not change
 
 TRACK_PROMPT = """You are following up an AI review of pull request #{number}: {title}
 
@@ -106,44 +105,6 @@ def since_diff(repo: pathlib.Path, old: str, new: str) -> str | None:
         return None
 
 
-def changed_lines(diff: str) -> dict[str, list[tuple[int, int]]]:
-    """The new-side line ranges a `git diff -U0` changed, by path (a deletion marks the line it was at)."""
-    out: dict[str, list[tuple[int, int]]] = {}
-    path = None
-    for line in diff.splitlines():
-        if line.startswith("+++ "):
-            path = None if line == "+++ /dev/null" else line[6:] if line.startswith("+++ b/") else line[4:]
-            if path:
-                out.setdefault(path, [])
-        elif line.startswith("@@") and path:
-            m = re.search(r"\+(\d+)(?:,(\d+))?", line)
-            if m:
-                a, n = int(m.group(1)), int(m.group(2) or 1)
-                out[path].append((a, a + max(n, 1) - 1))
-    return out
-
-
-def on_changed(f: dict, ch: dict[str, list[tuple[int, int]]] | None) -> bool:
-    """Whether finding `f` is about code changed since the last reviewed head: its primary location is in
-    a changed range (a location without lines: its file changed). No diff known (`ch` None): True, so
-    nothing is folded; a finding without a location: True."""
-    if ch is None:
-        return True
-    locs = [l for l in f.get("locations") or [] if l.get("role", "primary") == "primary"]
-    if not locs:
-        return True
-    for l in locs:
-        rs = ch.get(l.get("path") or "")
-        if rs is None:
-            continue
-        if not l.get("start") or l.get("side") == "old":
-            return True
-        s, e = l["start"], l.get("end") or l["start"]
-        if any(a <= e and s <= b for a, b in rs):
-            return True
-    return False
-
-
 def _item(t: dict, th: dict | None) -> str:
     f = t["finding"]
     loc = next((l for l in f.get("locations") or [] if l.get("role", "primary") == "primary"), None)
@@ -178,7 +139,7 @@ def track(wt: pathlib.Path, raw: dict, commit: str, old: str, todo: list[dict], 
 def follow_up(wt: pathlib.Path, raw: dict, r: dict, prior: dict, repo_path: pathlib.Path, repo: str,
               effort: str) -> dict:
     """Turn first review `r` of the PR's new head into a follow-up of review record `prior`: track the
-    earlier findings, drop new ones that repeat them, fold new minor/nit on unchanged lines.
+    earlier findings and drop new ones that repeat them.
 
     Args:
         wt: the review's workspace (the new head), where the tracking call reads code.
@@ -190,14 +151,13 @@ def follow_up(wt: pathlib.Path, raw: dict, r: dict, prior: dict, repo_path: path
         effort: the tracking call's effort.
 
     Returns:
-        `r` with "findings" (new, not repeated, not folded), "folded", "tracked" and "followup".
+        `r` with "findings" (new, not repeated), "tracked" and "followup".
     """
     commit, old = r["commit"], prior["commit"]
     tracked = tracked_of(prior)
     for t in tracked:
         t["prev"] = t["status"]
-    diff = since_diff(repo_path, old, commit)
-    ch = changed_lines(diff) if diff is not None else None
+    diff = since_diff(repo_path, old, commit)  # for the tracking call: what changed since the earlier head
     (wt / "_followup").mkdir(exist_ok=True)
     (wt / "_followup" / "since_last_review.diff").write_text(diff if diff is not None else
                                                               "(the earlier head could not be fetched)\n")
@@ -239,15 +199,13 @@ def follow_up(wt: pathlib.Path, raw: dict, r: dict, prior: dict, repo_path: path
                 for k in old_:
                     by_key[k]["seen_again"] = by_key[k].get("seen_again", 0) + 1
     fresh = [f for k, f in enumerate(new, 1) if str(f.get("id") or k) not in repeated]
-    folded = [f for f in fresh if f.get("severity") in FOLD and not on_changed(f, ch)]
-    shown = [f for f in fresh if f not in folded]
     for t in tracked:
         th = threads.get(t["key"])
         if th:
             t["thread"], t["resolved"] = th["thread"], th["resolved"]
     counts = {s: sum(t["status"] == s for t in tracked) for s in STATUSES}
     follow = {"since": old, "earlier": sorted({t["commit"] for t in tracked}), "counts": counts,
-              "repeats": len(repeated), "folded": len(folded), "changed_known": ch is not None, "cost": cost,
+              "repeats": len(repeated), "cost": cost,
               "errors": errors,
               "items": [{k: t.get(k) for k in ("key", "commit", "status", "prev", "note", "thread", "resolved",
                                                 "seen_again")} | {"title": t["finding"].get("title"),
@@ -255,8 +213,8 @@ def follow_up(wt: pathlib.Path, raw: dict, r: dict, prior: dict, repo_path: path
                         for t in tracked]}
     carry = [{k: v for k, v in t.items() if k not in ("prev", "thread", "resolved", "checked")} for t in tracked]
     carry += [{"key": f"{commit[:8]}:{f.get('id') or k}", "finding": f, "commit": commit, "status": "open", "note": "",
-               "rev": rev} for k, f in enumerate(shown + folded, 1)]
-    return {**r, "findings": shown, "folded": folded, "tracked": carry, "followup": follow,
+               "rev": rev} for k, f in enumerate(fresh, 1)]
+    return {**r, "findings": fresh, "tracked": carry, "followup": follow,
             "cost": float(r.get("cost") or 0) + cost, "usage": llm.add_usage(r.get("usage"), *usage)}
 
 
@@ -285,8 +243,6 @@ def progress_lines(r: dict, md: bool = True) -> list[str]:
     extra = []
     if fu.get("repeats"):
         extra.append(f"{fu['repeats']} new finding(s) repeated earlier ones and are not shown again")
-    if fu.get("folded"):
-        extra.append(f"{fu['folded']} new minor/nit finding(s) on lines unchanged since `{fu['since'][:10]}` are folded")
     if extra:
         out += ["", "; ".join(extra) + "."]
     return out + [""]
