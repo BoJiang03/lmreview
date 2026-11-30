@@ -79,7 +79,7 @@ def _loc(d: dict) -> Location:
 
 
 def parse_findings(obj: object) -> list[Finding]:
-    """Validate reviewer output into Findings. Accepts the legacy v1 shape {path, line, ...}.
+    """Validate reviewer output into Findings.
 
     Raises:
         SchemaError: on anything that cannot be interpreted unambiguously.
@@ -90,12 +90,7 @@ def parse_findings(obj: object) -> list[Finding]:
     for i, d in enumerate(obj, 1):
         if not isinstance(d, dict):
             raise SchemaError(f"finding {i} is not an object")
-        if "locations" in d:
-            locs = [_loc(x) for x in d["locations"] or []]
-        elif d.get("path"):  # legacy: one path + one line
-            locs = [_loc({"path": d["path"], "start": d.get("line")})]
-        else:
-            locs = []
+        locs = [_loc(x) for x in d.get("locations") or []]
         scope = d.get("scope") or ("line" if locs and locs[0].start else "file" if locs else "pr")
         sev = d.get("severity")
         if sev not in SEVERITIES or scope not in SCOPES:
@@ -126,5 +121,5 @@ def to_dicts(fs: list[Finding]) -> list[dict]:
 
 
 def load_findings(run: dict) -> list[Finding] | None:
-    """Findings from a stored run, upgrading legacy run files on the fly."""
+    """Findings from a stored run (None when the run failed)."""
     return None if run.get("findings") is None else parse_findings(run["findings"])

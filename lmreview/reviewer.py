@@ -575,13 +575,9 @@ def rule_stage(version: str, use: list[dict], ctx: str, raw: dict, effort: str,
                 for r in use)
     if words <= int(prompt_params(version)["rulecheck_stage_words"]):
         return use, None
+    t = part_path(version, "rulepick").read_text()
     try:
-        t = part_path(version, "rulepick").read_text()
-    except FileNotFoundError:  # a prompt version from before staging
-        return use, None
-    try:
-        res = llm.run(t.format(rule_ids=", ".join(r["id"] for r in use), context=ctx, shared="",
-                               rules="\n".join(f"- {r['id']}: {r.get('when', '')}" for r in use), **pr_meta(raw)),
+        res = llm.run(t.format(rule_ids=", ".join(r["id"] for r in use), context=ctx, **pr_meta(raw)),
                       effort, tools="", system=system)
     except Exception:  # a failed pick checks every rule rather than losing the rule check
         return use, None
