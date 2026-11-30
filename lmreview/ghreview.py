@@ -408,7 +408,6 @@ def _graphql(query: str, variables: dict) -> dict | None:
 
 
 RETRACTED = "*This AI review was retracted.*"
-OF_REVIEW = "<!-- lmreview-of-review:{} -->"  # comments on a file posted apart (until 2026-11-30): their review
 
 
 def retract(repo: str, n: int, review_id: int | None = None) -> str:
@@ -426,8 +425,7 @@ def retract(repo: str, n: int, review_id: int | None = None) -> str:
     comments = json.loads(api("--paginate", f"repos/{repo}/pulls/{n}/comments").stdout or "[]")
     out = []
     for r in reviews:
-        mine = [c for c in comments if AI_MARK in (c.get("body") or "") and (
-            c.get("pull_request_review_id") == r["id"] or OF_REVIEW.format(r["id"]) in c.get("body", ""))]
+        mine = [c for c in comments if AI_MARK in (c.get("body") or "") and c.get("pull_request_review_id") == r["id"]]
         bad = [c["id"] for c in mine if api("-X", "DELETE", f"repos/{repo}/pulls/comments/{c['id']}").returncode]
         api("-X", "PUT", f"repos/{repo}/pulls/{n}/reviews/{r['id']}", "-f", f"body={AI_MARK}\n{RETRACTED}")
         m = api("graphql", "-f", "query=mutation($id: ID!) { minimizeComment(input: {subjectId: $id, classifier: OUTDATED}) "

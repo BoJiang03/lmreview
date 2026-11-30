@@ -385,8 +385,8 @@ def test_stale_pending_review() -> None:
         elif cmd[-1].endswith("/comments"):
             return subprocess.CompletedProcess(cmd, 0, json.dumps([
                 {"id": 1, "pull_request_review_id": 9, "body": AI_MARK + " inline"},
-                {"id": 2, "pull_request_review_id": 77, "body": AI_MARK + " FA " + ghreview.OF_REVIEW.format(9)},
-                {"id": 3, "pull_request_review_id": 78, "body": AI_MARK + " other " + ghreview.OF_REVIEW.format(8)}]), "")
+                {"id": 2, "pull_request_review_id": 9, "body": AI_MARK + " on a file"},
+                {"id": 3, "pull_request_review_id": 78, "body": AI_MARK + " other review"}]), "")
         return subprocess.CompletedProcess(cmd, 0, "{}", "")
     real, ghreview.subprocess.run = ghreview.subprocess.run, gh
     try:
