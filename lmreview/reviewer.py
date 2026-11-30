@@ -630,9 +630,10 @@ def _parsed(r: dict, rulecheck: bool = False, checked: list[str] | None = None,
 
 
 def review_pr(pr: int, commit: str | None = None, reviewer: str = DEFAULT_REVIEWER,
-              cfg: Config | None = None, deep: int = 1) -> dict:
+              cfg: Config | None = None, deep: int = 1, prior: dict | None = None) -> dict:
     """Review PR `pr` as it is now (or at `commit`). Read-only: nothing is posted to GitHub.
-    `deep` > 1: that many independent main reviews, merged (run_reviewer).
+    `deep` > 1: that many independent main reviews, merged (run_reviewer). `prior`: the PR's last review
+    record (an earlier head): the review is a follow-up of it (followup.follow_up, docs/followup-review.md).
 
     Returns:
         run_reviewer's dict plus "pr", "title", "commit", "base".
@@ -644,6 +645,10 @@ def review_pr(pr: int, commit: str | None = None, reviewer: str = DEFAULT_REVIEW
     raw = github.fetch_pr(pr)
     with live_workspace(cfg, raw, commit, reviewer_context(reviewer)) as (wt, c, base):
         out = run_reviewer(wt, raw, reviewer, deep=deep)
+        if prior and out["findings"] is not None and prior.get("commit"):  # the same head too: a confirmation
+            from .followup import follow_up
+            out = follow_up(wt, raw, {**out, "commit": c}, prior, cfg.repo,
+                            f"{github.REPO_OWNER}/{github.REPO_NAME}", out.get("effort") or "medium")
     from .state import book_label, book_seed
     return {"pr": pr, "title": raw["title"], "commit": c, "base": base, "repo": f"{github.REPO_OWNER}/{github.REPO_NAME}",
             "rules_label": book_label(parse_reviewer((out.get("reviewer") or reviewer).split("#")[0])[1]),
@@ -676,7 +681,7 @@ def to_markdown(r: dict) -> str:
     fs = load_findings(r)
     if fs is None:
         return "\n".join(head + [f"Could not parse the reviewer output ({r.get('error')}):", "", r["raw"]])
-    if not fs:
+    if not fs and not r.get("followup"):
         return "\n".join(head + ["No findings."])
     fs.sort(key=lambda f: SEVERITIES.index(f.severity))
     book = parse_reviewer(r["reviewer"].split("#")[0])[1] if r.get("reviewer") else None
@@ -718,10 +723,16 @@ def to_markdown(r: dict) -> str:
 
     main = [x for f in fs if f.severity in ("blocker", "major") for x in item(f)]
     rest = [f for f in fs if f.severity not in ("blocker", "major")]
-    out = head + (main or ["No blocker/major findings.", ""])
+    from .followup import progress_lines
+    out = head + progress_lines(r) + (main or ["No blocker/major findings.", ""])
     if rest:
         out += [f"<details><summary>{len(rest)} minor/nit findings</summary>", ""]
         out += [x for f in rest for x in item(f)] + ["</details>"]
+    folded = load_findings({"findings": r.get("folded")}) if r.get("folded") else []
+    if folded:
+        out += ["", f"<details><summary>{len(folded)} minor/nit findings on lines unchanged since the last "
+                    "review</summary>", ""]
+        out += [x for f in folded for x in item(f)] + ["</details>"]
     return "\n".join(out)
 
 localize_module(globals())  # the prompts above name the project of [project] (project.py)

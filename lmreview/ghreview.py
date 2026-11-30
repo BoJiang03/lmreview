@@ -14,7 +14,7 @@ import re
 
 from .history import AI_MARK
 from .provenance import QUOTE
-from .schema import SEVERITIES, Finding, Location
+from .schema import SEVERITIES, Finding, Location, parse_findings
 
 SHOW_SOURCES = 3  # source comments listed per rule
 HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
@@ -190,13 +190,22 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
     body = [AI_MARK, "## AI review", "",
             f"Commit `{commit[:10]}`, checked against the team rules of " + (f"[**{label}**]({book_url})" if book_url
                                                                          else f"**{label}**") + ".", ""]
+    from .followup import progress_lines
+    body += progress_lines(r)
     if not fs:
-        body.append("No findings.")
+        body.append("No new findings." if r.get("followup") else "No findings.")
     else:
-        body.append(f"**{len(fs)} findings**: {counts}." + (f" {len(comments)} are inline comments on the diff." if comments else ""))
+        body.append(f"**{len(fs)} {'new ' if r.get('followup') else ''}findings**: {counts}."
+                    + (f" {len(comments)} are inline comments on the diff." if comments else ""))
         if rest:
             body += ["", "### Not tied to a line of the diff" if comments else "### Findings"]
             body += ["\n" + finding_text(f, rules, repo, commit, "", None, ids, book_url) for f in rest]
+    folded = parse_findings(r["folded"]) if r.get("folded") else []
+    if folded:
+        body += ["", f"<details><summary>{len(folded)} minor/nit findings on lines unchanged since the last review"
+                     "</summary>", ""]
+        body += ["\n" + finding_text(f, rules, repo, commit, "", None, ids, book_url) for f in folded]
+        body += ["", "</details>"]
     body += ["", "<sub>An AI review: it can be wrong, so reply on a comment that is, or resolve it. "
              + "Each finding says what it rests on: a team rule (learned from this team's past reviews) or "
                "general review (the reviewer's own judgement). "

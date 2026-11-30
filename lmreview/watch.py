@@ -64,6 +64,8 @@ DEFAULTS = {"review": True, "learn": True, "post": False, "drafts": False, "sett
             "deep_label": "lmreview-deep", "deep": 5,  # a PR with this label gets a deep review (None: never)
             "max_reviews": 5,  # reviews started per cycle, all at once (each a separate process)
             "max_learn": 3, "round_cost": None,
+            # stopping (handoff.py): rounds before a PR still holding a blocker/major goes to people (0: never)
+            "max_rounds": 5,
             # the PRs a cycle reviews: created in [review_from, review_to) (ISO UTC; None: open-ended). The same
             # range as `watch review --from/--to`; review_to None follows new PRs from review_from on
             "review_from": None, "review_to": None,
@@ -389,8 +391,11 @@ def to_review(w: dict, prs: list[dict], again: bool = False) -> list[dict]:
             out.append(pr)
             continue
         r = w["reviewed"].get(str(pr["number"])) or {}
+        if r.get("handoff") and not (deep_of(s, pr) and not r.get("deep")):  # handed to people: only by the label
+            continue
         if r.get("commit") == pr["headRefOid"] and (r.get("ok") or r.get("fails", 0) >= MAX_FAILS) \
-                and (r.get("deep") or not deep_of(s, pr) or not r.get("ok")):  # labeled later: deep review again
+                and (r.get("deep") or not deep_of(s, pr) or not r.get("ok")) \
+                and not (r.get("ok") and r.get("pending") == "confirm"):  # labeled later / to confirm: again
             continue
         out.append(pr)
     return sorted(out, key=lambda p: p["createdAt"])
@@ -441,34 +446,98 @@ def deep_of(s: dict, pr: dict) -> int:
     return d if d > 1 else 0
 
 
-def review_one(home: pathlib.Path, w: dict, pr: dict, post: bool) -> str:
-    """Review the head of `pr` (a deep review if it is labeled so, deep_of), keep it in reviews/, post it if
-    `post`; records the result in `w`."""
+def prior_record(home: pathlib.Path, w: dict, n: int, c: str) -> pathlib.Path | None:
+    """The record of PR `n`'s last good review, which a review of `c` follows up (docs/followup-review.md);
+    None for a first review. The same head when it is reviewed again (a confirmation, a deep review)."""
+    r = w["reviewed"].get(str(n)) or {}
+    f = r.get("file") if r.get("ok") else r.get("last_ok_file")
+    if not f:  # a record from before 2026-11-30: named by its commit
+        pc = r.get("last_ok") or (r.get("commit") if r.get("ok") else None)
+        deep = r.get("last_ok_deep") if r.get("last_ok") else r.get("deep")
+        f = str(home / "reviews" / (f"{n}-{pc[:8]}" + ("-deep" if (deep or 0) > 1 else ""))) if pc else None
+    p = pathlib.Path(f + ".json") if f else None
+    return p if p and p.exists() else None
+
+
+def patch_id(home: pathlib.Path, repo: str, n: int) -> str | None:
+    """`git patch-id --stable` of PR `n`'s diff as GitHub computes it now (merge base to head): equal for two
+    heads when a push only rebased the PR. None when it cannot be had."""
+    d = subprocess.run(["gh", "api", f"repos/{repo}/pulls/{n}", "-H", "Accept: application/vnd.github.diff"],
+                       capture_output=True, text=True)
+    if d.returncode or not d.stdout.strip():
+        return None
+    p = subprocess.run(["git", "patch-id", "--stable"], input=d.stdout, capture_output=True, text=True,
+                       cwd=home if (home / "repo").exists() else None)
+    return p.stdout.split()[0] if p.returncode == 0 and p.stdout.strip() else None
+
+
+def review_one(home: pathlib.Path, w: dict, pr: dict, post: bool, skip_rebase: bool = True) -> str:
+    """Review the head of `pr` (a deep review if it is labeled so, deep_of), as a follow-up of its last
+    review if any, keep it in reviews/, post it if `post`, and hand the PR to people when the AI review is
+    done (handoff.py); records the result in `w`. `skip_rebase`: a new head whose PR diff is the last
+    reviewed one's (a rebase) is recorded as reviewed without a review."""
     n, c = pr["number"], pr["headRefOid"]
+    prev = w["reviewed"].get(str(n)) or {}
+    patch = patch_id(home, w["repo"], n)
+    if skip_rebase and prev.get("ok") and prev.get("commit") != c and patch and patch == prev.get("patch"):
+        with _W:
+            w["reviewed"][str(n)] = {**prev, "commit": c, "at": _iso(_now()), "rebased_from": prev["commit"]}
+            save(home, w)
+        return f"#{n} {c[:8]}: the PR's diff is that of {prev['commit'][:8]} (a rebase): not reviewed again"
     deep = deep_of(w["settings"], pr)
-    out = home / "reviews" / (f"{n}-{c[:8]}" + ("-deep" if deep > 1 else ""))
+    name = f"{n}-{c[:8]}" + ("-deep" if deep > 1 else "")
+    out, k = home / "reviews" / name, 1
+    while out.with_suffix(".json").exists():  # the same head again (a confirmation, --again): keep the earlier one
+        k += 1
+        out = home / "reviews" / f"{name}-{k}"
     out.parent.mkdir(exist_ok=True)
+    prior = prior_record(home, w, n, c)
     code, log = lmreview(home, w["repo"], ["review", str(n), "--commit", c, "--out", str(out)]
-                         + (["--deep", str(deep)] if deep > 1 else []), f"review-{n}")
+                         + (["--deep", str(deep)] if deep > 1 else [])
+                         + (["--prior", str(prior)] if prior else []), f"review-{n}")
     with _W:  # parallel reviews: one records (and posts, which publishes the book once) at a time
-        return _record(home, w, pr, post, out, code, log, deep)
+        return _record(home, w, pr, post, out, code, log, deep, patch)
 
 
 def _record(home: pathlib.Path, w: dict, pr: dict, post: bool, out: pathlib.Path, code: int, log: str,
-            deep: int) -> str:
-    """review_one's second half: record a finished review in `w` (saved) and post it if `post`."""
+            deep: int, patch: str | None = None) -> str:
+    """review_one's second half: record a finished review in `w` (saved), post it if `post`, hand the PR
+    over when it is done."""
+    from . import handoff
     n, c = pr["number"], pr["headRefOid"]
+    s = w["settings"]
     prev = w["reviewed"].get(str(n)) or {}
     fails = prev.get("fails", 0) if prev.get("commit") == c else 0
-    rec = {"commit": c, "at": _iso(_now()), "ok": code == 0 and out.with_suffix(".json").exists(),
+    keep = {k: prev[k] for k in ("rounds", "clean", "patch", "handoff") if k in prev}
+    rec = {**keep, "commit": c, "at": _iso(_now()), "ok": code == 0 and out.with_suffix(".json").exists(),
            **({"deep": deep} if deep > 1 else {})}
     if not rec["ok"]:
-        w["reviewed"][str(n)] = {**rec, "fails": fails + 1, "error": log.strip().splitlines()[-1:] or [""]}
+        # the last good review, which the next try still follows up (prior_record)
+        last = prev.get("file") if prev.get("ok") else prev.get("last_ok_file")
+        if not last and (prev.get("ok") or prev.get("last_ok")):  # a record from before 2026-11-30
+            pc = prev.get("last_ok") or prev["commit"]
+            dp = prev.get("last_ok_deep") if prev.get("last_ok") else prev.get("deep")
+            last = str(home / "reviews" / (f"{n}-{pc[:8]}" + ("-deep" if (dp or 0) > 1 else "")))
+        w["reviewed"][str(n)] = {**rec, **({"last_ok_file": last} if last else {}), "fails": fails + 1,
+                                 "error": log.strip().splitlines()[-1:] or [""]}
         save(home, w)
         return f"#{n} {c[:8]}: review FAILED ({fails + 1}/{MAX_FAILS}), see {home / 'logs'}"
     r = json.loads(out.with_suffix(".json").read_text())
+    rec["file"] = str(out)
+    if patch:
+        rec["patch"] = patch
     rec["cost"] = float(r.get("cost") or 0)
     rec["findings"] = len(r.get("findings") or [])
+    if r.get("followup"):
+        rec["followup"] = r["followup"]["counts"]
+    same = bool(prev.get("ok")) and prev.get("commit") == c  # the same head reviewed again: not a round
+    if prev.get("ok") and "rounds" not in prev:  # a record from before 2026-11-30: its review was round 1
+        prev = {**prev, "rounds": 1}
+    st = handoff.decide(r, prev, same, int(s.get("max_rounds") or 0))
+    rec.update(rounds=st["rounds"], clean=st["clean"])
+    rec.pop("pending", None)
+    if st["decision"] == "confirm" and not rec.get("handoff"):
+        rec["pending"] = "confirm"
     w["spent"]["review"] += rec["cost"]
     line = f"#{n} {c[:8]}: {rec['findings']} findings, ${rec['cost']:.2f} -> {out}.md"
     if post:
@@ -477,12 +546,28 @@ def _record(home: pathlib.Path, w: dict, pr: dict, post: bool, out: pathlib.Path
             line += f"; {published}"
         rec["posted"], why = post_review(w["repo"], n, out)
         line += f"; posted {rec['posted']}" if rec["posted"] else f"; post FAILED: {why}"
+        if rec["posted"] and r.get("followup"):  # the earlier findings' threads: a reply where the status changed
+            from .followup import post_thread_updates
+            done = post_thread_updates(r)
+            if done:
+                line += f"; {len(done)} thread update(s)" + (" (some FAILED)" if any("FAILED" in x for x in done) else "")
+    if st["decision"] in handoff.LABELS and not rec.get("handoff"):
+        ho = {"decision": st["decision"], "at": rec["at"], "commit": c, "rounds": st["rounds"]}
+        if post:
+            ho["done"] = handoff.post(w["repo"], n, st["decision"])
+        else:
+            ho["done"] = "not posted (post is off)"
+        rec["handoff"] = ho
+        line += f"; handed to people ({st['decision']}): {ho['done']}"
+    elif st["decision"] == "confirm" and not rec.get("handoff"):
+        line += "; no blocker/major: one more review of this head to confirm"
     w["reviewed"][str(n)] = rec
     save(home, w)
     return line
 
 
-def review_many(home: pathlib.Path, w: dict, prs: list[dict], post: bool, dry_run: bool = False) -> list[str]:
+def review_many(home: pathlib.Path, w: dict, prs: list[dict], post: bool, dry_run: bool = False,
+                skip_rebase: bool = True) -> list[str]:
     """Review `prs` all at once (one process each); a line per PR, in the order given."""
     if dry_run:
         return [f"would review #{p['number']} {p['headRefOid'][:8]} (created {p['createdAt'][:10]}) {p['title'][:70]}"
@@ -490,7 +575,7 @@ def review_many(home: pathlib.Path, w: dict, prs: list[dict], post: bool, dry_ru
     if not prs:
         return []
     with ThreadPoolExecutor(len(prs)) as ex:
-        return list(ex.map(lambda p: review_one(home, w, p, post), prs))
+        return list(ex.map(lambda p: review_one(home, w, p, post, skip_rebase), prs))
 
 
 def review_now(repo: str, oldest: int | None = None, newest: int | None = None, created_from: str | None = None,
@@ -511,7 +596,7 @@ def review_now(repo: str, oldest: int | None = None, newest: int | None = None, 
             missing = set()
         head = (f"[{_iso(_now())}] {w['repo']}" + (" (dry run)" if dry_run else "")
                 + f": {len(sel)} PR(s) selected" + (f"; not open: {sorted(missing)}" if missing else ""))
-        lines = review_many(home, w, sel, w["settings"]["post"], dry_run)
+        lines = review_many(home, w, sel, w["settings"]["post"], dry_run, skip_rebase=not again)
     return "\n".join([head] + ["  " + x for x in lines])
 
 

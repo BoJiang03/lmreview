@@ -74,6 +74,9 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--deep", type=int, default=1, metavar="N", help="deep review: up to N independent main reviews "
                    "(2 at once, then one more while the last added a new blocker/major), merged; each finding says how "
                    "many raised it")
+    r.add_argument("--prior", metavar="REVIEW.json", help="the PR's last review record (an earlier head): a follow-up "
+                   "review that also tracks its findings (fixed / open / disputed / withdrawn), drops repeats and folds "
+                   "new minor/nit on unchanged lines (docs/followup-review.md)")
 
     w = sub.add_parser("watch", help="follow GitHub repositories with the gh login: review open PRs when their head "
                                      "changes, learn from human reviews once they settle (paid; see lmreview/watch.py)")
@@ -99,6 +102,8 @@ def main(argv: list[str] | None = None) -> None:
         p_.add_argument("--deep-label", help="a PR with this label gets a deep review (default lmreview-deep; '' = off)")
         p_.add_argument("--deep", type=int, help="main reviews of a deep review (default 5)")
         p_.add_argument("--max-reviews", type=int, help="reviews per cycle per repository, run at once (default 5)")
+        p_.add_argument("--max-rounds", type=int, help="rounds (new PR diffs) before a PR still holding a "
+                        "blocker/major is handed to people (default 5; 0 = never)")
         p_.add_argument("--max-learn", type=int, help="samples per round per cycle (default 3)")
         p_.add_argument("--round-cost", type=float, help="cap ($) for each step of a round (default: round's own)")
         p_.add_argument("--book-repo", help="OWNER/NAME of a public repository to publish the rulebook to (branch "
@@ -202,6 +207,7 @@ def main(argv: list[str] | None = None) -> None:
     if a.cmd == "watch":
         from . import watch
         keys = ("review", "learn", "post", "drafts", "settle_hours", "max_reviews", "max_learn", "round_cost", "review_from", "review_to",
+                "max_rounds",
                 "book_repo", "deep_label", "deep")
         opts = {k: getattr(a, k) for k in keys if getattr(a, k, None) is not None}
         if opts.get("deep_label") == "":
@@ -238,7 +244,11 @@ def main(argv: list[str] | None = None) -> None:
     elif a.cmd == "review":
         a.pr = _review_target(a, argv)
         from .reviewer import review_pr, to_markdown
-        out = review_pr(a.pr, a.commit, a.reviewer, deep=a.deep)
+        prior = None
+        if a.prior:
+            from .followup import load_prior
+            prior = load_prior(a.prior)
+        out = review_pr(a.pr, a.commit, a.reviewer, deep=a.deep, prior=prior)
         md = to_markdown(out)
         if a.out and out["findings"] is not None:
             import pathlib

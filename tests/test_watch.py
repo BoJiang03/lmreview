@@ -18,6 +18,8 @@ sys.path.insert(0, str(ROOT))
 
 from lmreview import watch  # noqa: E402
 
+watch.patch_id = lambda home, repo, n: None  # no GitHub: every head is reviewed
+
 TMP = pathlib.Path(os.environ.get("CLAUDE_JOB_DIR", tempfile.gettempdir())) / "tmp"
 NOW = dt.datetime(2026, 11, 27, 12, tzinfo=dt.timezone.utc)
 
