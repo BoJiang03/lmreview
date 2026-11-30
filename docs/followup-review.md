@@ -30,8 +30,8 @@ Why this shape:
 
 - The earlier findings: the PR's last review record (`<out>.json`), whose `tracked` list carries every
   finding of every earlier round with its status (a record without `tracked`: its findings, all open).
-- The author's replies: the review threads of our inline comments (blocker/major; minor/nit are listed in
-  the summary, so they have no thread) (each carries `FINDING_MARK` with the
+- The author's replies: the review threads of our inline comments (blocker/major and findings citing a team
+  rule; other minor/nit are listed in the summary, so they have no thread) (each carries `FINDING_MARK` with the
   finding id; the posted review id tells the round).
 - What changed: `git diff -U0 <last reviewed head> <head>` on the PR's files. A rebase also counts the
   base's changes in those files as changed, which only folds less.
@@ -55,7 +55,8 @@ A round is a review of a new PR diff (a push that only rebases is recorded, not 
 | the same, twice in a row | **ready**: handed to people |
 | the author disputes a blocker/major the tracking still upholds | **disputed**: handed to people at once |
 | a blocker/major still open after `max_rounds` (5) rounds | **limit**: handed to people |
+| the PR may steer the AI review (prompt injection, `poison.py`: a pattern hit, or the model check run on a clean review finds text aimed at the reviewer; a failed check also blocks ready) | **suspect**: handed to people at once, with a warning in the review |
 | otherwise | wait for the next push |
 
-A handoff labels the PR `lmreview-ready` (ready) or `lmreview-needs-human` (disputed, limit); nothing else is
+A handoff labels the PR `lmreview-ready` (ready) or `lmreview-needs-human` (disputed, limit, suspect); nothing else is
 posted and no one is mentioned. After a handoff the PR is reviewed again only when labeled `lmreview-deep`.

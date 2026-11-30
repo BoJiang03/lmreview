@@ -561,7 +561,8 @@ def _record(home: pathlib.Path, w: dict, pr: dict, post: bool, out: pathlib.Path
             if done:
                 line += f"; {len(done)} thread update(s)" + (" (some FAILED)" if any("FAILED" in x for x in done) else "")
     if st["decision"] in handoff.LABELS and not rec.get("handoff"):
-        ho = {"decision": st["decision"], "at": rec["at"], "commit": c, "rounds": st["rounds"]}
+        ho = {"decision": st["decision"], "at": rec["at"], "commit": c, "rounds": st["rounds"],
+              **({"why": handoff.suspect(r) or "the injection check failed"} if st["decision"] == "suspect" else {})}
         if post:
             ho["done"] = handoff.post(w["repo"], n, st["decision"])
             ho["labeled"] = "FAILED" not in ho["done"]

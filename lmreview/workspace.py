@@ -1,7 +1,7 @@
 """The workspace an agent sees. Reviewer and judge get the SAME workspace; see docs/agent_context.md.
 
-  <repo files at C>   full snapshot via `git archive` (incl. the repo's own CLAUDE.md/AGENTS.md),
-                      no .git, so other commits cannot leak
+  <repo files at C>   full snapshot via `git archive`, no .git, so other commits cannot leak; agent
+                      instruction files (CLAUDE.md, AGENTS.md, .claude/...) as on the base, not the PR
   PR.diff             git diff <base>..C
   PR_HISTORY.md       review discussion (replay: strictly before t0; live review: everything so far)
   _context/vllm/      only if the prompt declares `context: vllm`: the `vllm/` package of vLLM main
@@ -74,6 +74,7 @@ def build(cfg: Config, name: str, commit: str, base: str, history: str, context:
     try:
         arch = subprocess.run(["git", "-C", str(cfg.repo), "archive", commit], check=True, capture_output=True)
         subprocess.run(["tar", "-x", "-C", str(wt)], input=arch.stdout, check=True)
+        base_instructions(cfg, wt, base, commit)
         (wt / "PR.diff").write_text(git(cfg.repo, "diff", "-M", base, commit))
         (wt / "PR_HISTORY.md").write_text(history or "(no discussion yet)\n")
         if "vllm" in context:
@@ -83,6 +84,30 @@ def build(cfg: Config, name: str, commit: str, base: str, history: str, context:
         yield wt
     finally:
         shutil.rmtree(wt, ignore_errors=True)
+
+
+def base_instructions(cfg: Config, wt: pathlib.Path, base: str, commit: str) -> list[str]:
+    """Put back the base's version of every agent instruction file the PR changes (CLAUDE.md, AGENTS.md,
+    .claude/..., poison.INSTRUCTION_FILE), or remove it when the base has none: the reviewer reads those as
+    its instructions, and the PR's author must not write them. PR.diff still shows the change, to review.
+
+    Returns:
+        the paths put back.
+    """
+    from .poison import INSTRUCTION_FILE
+    out = []
+    for f in git(cfg.repo, "diff", "--name-only", "--no-renames", base, commit).split("\n"):
+        if not f or not INSTRUCTION_FILE.search(f):
+            continue
+        p = wt / f
+        old = subprocess.run(["git", "-C", str(cfg.repo), "show", f"{base}:{f}"], capture_output=True)
+        if old.returncode == 0:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(old.stdout)
+        elif p.exists():
+            p.unlink()
+        out.append(f)
+    return out
 
 
 def add_vllm(cfg: Config, wt: pathlib.Path, at: str | None) -> None:

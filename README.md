@@ -65,8 +65,16 @@ rulebook (numbered from v0001), prompts and logs. Repositories never share a boo
 ### What a posted review looks like
 
 One GitHub review (event COMMENT: it neither approves nor blocks): a summary, and an inline comment per
-blocker/major finding on the line of the diff it is about; a finding not on the diff goes in the summary,
-and minor/nit findings are one folded list there (a long list of small comments buries the ones that matter).
+blocker/major finding, and per finding citing a team rule, on the line of the diff it is about (a rule's
+thread is where people answer it); a finding not on the diff goes in the summary, and the other minor/nit
+findings are one folded list there (a long list of small comments buries the ones that matter). `@names`
+in findings are rendered as code, so a review never notifies anyone.
+
+Prompt injection by the PR's author (`lmreview/poison.py`): the reviewer has no shell, web or project
+settings, and reads the base branch's CLAUDE.md/AGENTS.md/.claude, not the PR's. Every review scans what
+the author wrote (description, commits, discussion, added lines) for text aimed at the reviewer and hidden
+characters; a clean review also gets one small model check. A hit warns in the review and hands the PR to
+people (`lmreview-needs-human`) instead of ready.
 The rule check's findings that repeat a main-review finding on the same file are dropped (one small call). Each finding
 says what it rests on: a **team rule** (linked to the rule) or **general review** (the reviewer's own
 judgement). Its suggestion, the rule's text, the comments the rule was learned from, and other places

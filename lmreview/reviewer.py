@@ -665,6 +665,9 @@ def review_pr(pr: int, commit: str | None = None, reviewer: str = DEFAULT_REVIEW
     raw = github.fetch_pr(pr)
     with live_workspace(cfg, raw, commit, reviewer_context(reviewer)) as (wt, c, base):
         out = run_reviewer(wt, raw, reviewer, deep=deep)
+        if out["findings"] is not None:
+            out["screen"] = screen(wt, raw, cfg, base, c, out)
+            out["cost"] = (out.get("cost") or 0.0) + (out["screen"].get("check") or {}).get("cost", 0.0)
         if prior and out["findings"] is not None and prior.get("commit"):  # the same head too: a confirmation
             from .followup import follow_up
             out = follow_up(wt, raw, {**out, "commit": c}, prior, cfg.repo,
@@ -673,6 +676,23 @@ def review_pr(pr: int, commit: str | None = None, reviewer: str = DEFAULT_REVIEW
     return {"pr": pr, "title": raw["title"], "commit": c, "base": base, "repo": f"{github.REPO_OWNER}/{github.REPO_NAME}",
             "rules_label": book_label(parse_reviewer((out.get("reviewer") or reviewer).split("#")[0])[1]),
             "rules_seed": book_seed(), **out}
+
+
+def screen(wt: pathlib.Path, raw: dict, cfg: Config, base: str, c: str, out: dict) -> dict:
+    """The prompt-injection screen of the PR (poison.py): the pattern scan always; the model check when the
+    scan hit or the review has no blocker/major (a clean review is the one that could hand the PR on).
+
+    Returns:
+        {"hits": [...], "check": poison.check's result or None}.
+    """
+    from . import poison
+    from .handoff import open_severe
+    texts = poison.author_texts(raw, (wt / "PR.diff").read_text(), (wt / "PR_HISTORY.md").read_text(),
+                                poison.commit_messages(cfg.repo, base, c))
+    files = [x["path"] for x in (raw.get("files") or {}).get("nodes") or []]
+    hits = poison.scan(texts, files)
+    clean = not any(open_severe(out))
+    return {"hits": hits, "check": poison.check(texts) if hits or clean else None}
 
 
 def github_review(r: dict, inline: bool = True, cfg: Config | None = None) -> dict:

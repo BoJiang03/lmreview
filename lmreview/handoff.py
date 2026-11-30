@@ -5,7 +5,8 @@ handed over when:
 - "ready": two reviews in a row found no blocker/major and none is left open: the second one is a
   confirmation on the same head if the author has not pushed meanwhile (one clean review can be luck);
 - "disputed": the author disputes a blocker/major the tracking step still upholds;
-- "limit": `max_rounds` rounds and a blocker/major is still open.
+- "limit": `max_rounds` rounds and a blocker/major is still open;
+- "suspect": the PR may steer the AI review (prompt injection, poison.py): handed to people at once.
 Then it gets a label (LABELS) and is not reviewed again on its own (only when labeled for a deep review).
 """
 
@@ -15,7 +16,20 @@ import json
 import subprocess
 
 SEVERE = ("blocker", "major")
-LABELS = {"ready": "lmreview-ready", "disputed": "lmreview-needs-human", "limit": "lmreview-needs-human"}
+LABELS = {"ready": "lmreview-ready", "disputed": "lmreview-needs-human", "limit": "lmreview-needs-human",
+          "suspect": "lmreview-needs-human"}
+
+
+def suspect(r: dict) -> str | None:
+    """Why review `r` may have been steered by the PR (poison.py), or None: a pattern hit, or the model
+    check found text aimed at the reviewer."""
+    s = r.get("screen") or {}
+    chk = s.get("check") or {}
+    if chk.get("injection"):
+        return f"text aimed at the AI reviewer: \"{chk.get('quote', '')}\" ({chk.get('why', '')})"
+    if s.get("hits"):
+        return "; ".join(s["hits"][:3])
+    return None
 
 
 def open_severe(r: dict) -> tuple[list[dict], list[dict], list[dict]]:
@@ -43,8 +57,13 @@ def decide(r: dict, prev: dict, confirm: bool, max_rounds: int) -> dict:
     rounds = int(prev.get("rounds") or 0) + (0 if confirm else 1)
     new, still, disputed = open_severe(r)
     clean = int(prev.get("clean") or 0) + 1 if not (new or still or disputed) else 0
-    if disputed:
+    chk = (r.get("screen") or {}).get("check")
+    if suspect(r):
+        d = "suspect"
+    elif disputed:
         d = "disputed"
+    elif clean >= 2 and chk is not None and chk.get("injection") is None:  # the check failed: not cleared
+        d = "suspect"
     elif clean >= 2:
         d = "ready"
     elif clean == 1:

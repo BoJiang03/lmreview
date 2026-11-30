@@ -123,7 +123,8 @@ def finding_text(f: Finding, rules: dict[str, dict], repo: str, commit: str, hea
                  at: Location | None = None, ids: set[str] = frozenset(), book_url: str | None = None) -> str:
     """The markdown of one finding (an inline comment, or a section of the summary); `at`: the location the
     inline comment is on (every other location is linked); `ids`: the review's finding ids (see mark_refs)."""
-    out = [f"{heading}**[{f.severity}] {f.title}** · <sub>{basis(f, book_url)}</sub>", "", mark_refs(f.body, f, ids)]
+    out = [f"{heading}**[{f.severity}] {no_mentions(f.title)}** · <sub>{basis(f, book_url)}</sub>", "",
+           no_mentions(mark_refs(f.body, f, ids))]
     where = [l for l in f.locations if l.role != "related" and l is not at]
     if where and not at:  # a finding in the summary: where it is stays in view
         out += ["", "**Where:** " + ", ".join(_link(repo, commit, l) for l in where)]
@@ -131,7 +132,7 @@ def finding_text(f: Finding, rules: dict[str, dict], repo: str, commit: str, hea
     # reads, has all of it)
     more, parts = [], []
     if f.suggestion:
-        more += ["", f"**Suggestion:** {mark_refs(f.suggestion, f, ids)}"]
+        more += ["", f"**Suggestion:** {no_mentions(mark_refs(f.suggestion, f, ids))}"]
         parts.append("suggestion")
     rids = f.rules or ([f.rule] if f.rule else [])
     for rid in rids:
@@ -156,7 +157,14 @@ def finding_text(f: Finding, rules: dict[str, dict], repo: str, commit: str, hea
     return "\n".join(out)
 
 
-INLINE = ("blocker", "major")  # severities posted as inline comments; the rest are listed in the summary
+INLINE = ("blocker", "major")  # posted as inline comments, as is every finding citing a team rule (its thread
+# is where people answer the rule); the other minor/nit are one folded list in the summary
+MENTION = re.compile(r"(?<![\w`/.-])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\b")
+
+
+def no_mentions(text: str) -> str:
+    """`@name` as code, so a finding never notifies anyone (its text can echo what the PR's author wrote)."""
+    return MENTION.sub(r"`@\1`", text or "")
 
 
 def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: str, inline: bool = True,
@@ -182,7 +190,7 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
     for f in fs:
         p = f.primary()
         a = anchor(p, lines) if p and f.scope == "line" else None
-        if f.severity not in INLINE:  # minor/nit: one folded list in the summary, not a comment each
+        if f.severity not in INLINE and not (f.rules or f.rule):  # minor/nit without a team rule: folded list
             small.append(f)
         elif a:
             comments.append(a | {"body": AI_MARK + "\n" + FINDING_MARK.format(f.id) + "\n"
@@ -196,6 +204,11 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
             f"Commit `{commit[:10]}`, checked against the team rules of " + (f"[**{label}**]({book_url})" if book_url
                                                                          else f"**{label}**") + ".", ""]
     from .followup import progress_lines
+    from .handoff import suspect
+    why = suspect(r)
+    if why:
+        body += [f"> [!WARNING]\n> This PR may contain text aimed at the AI reviewer, so this review may have been "
+                 f"steered and a maintainer should review it: {no_mentions(why)[:500]}", ""]
     body += progress_lines(r)
     if not fs:
         body.append("No new findings." if r.get("followup") else "No findings.")

@@ -291,6 +291,7 @@ def thread_updates(r: dict) -> list[dict]:
     Returns:
         [{"thread", "body", "resolve"}].
     """
+    from .ghreview import no_mentions
     fu, out = r.get("followup") or {}, []
     for it in fu.get("items") or []:
         if not it.get("thread") or it["status"] == it.get("prev") or it["status"] == "open":
@@ -299,7 +300,7 @@ def thread_updates(r: dict) -> list[dict]:
         text = {"fixed": f"Fixed in `{c8}`", "withdrawn": "Withdrawn: the finding was wrong",
                 "disputed": f"Still holds at `{c8}`; left to the maintainers"}[it["status"]]
         out.append({"thread": it["thread"], "resolve": it["status"] in CLOSED and not it.get("resolved"),
-                    "body": f"{AI_MARK}\n{text}" + (f": {it['note']}" if it.get("note") else ".")})
+                    "body": f"{AI_MARK}\n{text}" + (f": {no_mentions(it['note'])}" if it.get("note") else ".")})
     return out
 
 

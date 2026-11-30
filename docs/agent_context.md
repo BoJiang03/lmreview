@@ -22,7 +22,7 @@ cwd, curl, web fetch and subagents (probe, 2026-11-09). Runs made before the har
 
 | Path | Content |
 | --- | --- |
-| repo files | full snapshot of C via `git archive` (incl. the repo's own CLAUDE.md, AGENTS.md, .claude/skills); no `.git` |
+| repo files | full snapshot of C via `git archive` (incl. the repo's own CLAUDE.md, AGENTS.md, .claude/skills, as on the base branch when the PR changes them: the reviewer is told to read them, so the PR must not write them); no `.git` |
 | `PR.diff` | `git diff merge-base(dev@t0, C)..C`; C = the PR head the reviewer saw at t0 (GitHub's review commit can be a later push; `asof.commit_at` corrects it) |
 | `PR_HISTORY.md` | discussion strictly before t0: inline threads + replies, review bodies, PR comments, bot comments; each text as it read at t0, not as later edited |
 | `_context/vllm/` | only for prompts that declare `<!-- context: vllm -->` (e.g. v0c): the `vllm/` package of vLLM main at the last commit before t0 (the LMCache prompts declare it: LMCache CI runs vLLM nightly); live review: current main |
@@ -60,4 +60,5 @@ later in the PR") is computed by scripts and reported next to the judge's verdic
   findings are upgraded on read. The judge refers to findings by `id`; a human comment may match
   several findings (`matched_ai` is a list, with `match_why`).
 - Rendering (Markdown / GitHub) is separate: e.g. a primary location inside the diff can become an
-  inline comment (blocker/major only), everything else goes into the review body (minor/nit folded).
+  inline comment (blocker/major, or citing a team rule), everything else goes into the review body
+  (other minor/nit folded).
