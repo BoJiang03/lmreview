@@ -194,13 +194,9 @@ reach it (`--max-cost 0` prints the plan). Every run prints timestamped progress
 
 ## Data
 
-`lmreview sync` collects recently updated PRs from GitHub into `data/raw/pr/`, then runs:
-
-```
-src/fetch_commits.py    # recover force-pushed commits into the clone
-src/derive.py           # -> data/dataset/{prs,comments}.jsonl
-src/samples.py          # -> data/dataset/samples.jsonl
-```
+`lmreview sync` collects recently updated PRs from GitHub into `data/raw/pr/`, then builds the dataset
+(lmreview/dataset.py): it recovers force-pushed commits into the clone, then writes
+`data/dataset/{prs,comments,samples}.jsonl`.
 
 `data/` is not tracked: raw data, the dataset, runs, scores, and a clone of the repository (a watched repository's are in its home).
 

@@ -1,34 +1,76 @@
-"""Turn raw PR JSON into the P0 dataset.
+"""The dataset `lmreview sync` builds from the raw PRs (<data>/raw/pr/*.json), in three steps:
 
-Outputs (data/dataset/):
-  prs.jsonl       one row per PR: first human review commit/time, outcome, areas, split
-  comments.jsonl  one row per review comment (inline thread roots, review bodies, PR comments),
-                  human and bot, with the `addressed` label computed from git
-
-`addressed` (inline, RIGHT side only): the commented lines (+/- MARGIN) were changed between
-the commit the comment was made on and the PR's final head.
+1. fetch_commits: fetch every commit the reviews refer to (often force-pushed away) into the clone.
+   GitHub serves unadvertised commits by SHA, so `git fetch origin <sha>` recovers them.
+2. derive -> <data>/dataset/prs.jsonl (one row per PR: first human review, outcome, areas, split) and
+   comments.jsonl (one row per review comment, human and bot, with `addressed` computed from git: the
+   commented lines (+/- MARGIN, RIGHT side only) changed between the comment's commit and the final head).
+3. build_samples -> <data>/dataset/samples.jsonl: one sample per (PR, commit a human reviewed).
+   Gold = every human (non-author, non-bot) review on that commit: inline thread roots + substantive
+   review bodies (PR conversation comments have no commit). History = the discussion visible before the
+   first human review on that commit. The commit is the PR head the reviewer saw (asof.commit_at): GitHub's
+   commit for a review can be one pushed after it; comments whose head cannot be found are left out. A
+   sample whose gold is only approving review bodies is "approval_only" (replays skip it by default).
 """
 
 from __future__ import annotations
 
 import collections
-import datetime as dt
 import json
 import pathlib
 import re
 import subprocess
-import sys
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-from lmreview.config import Config  # noqa: E402
-from lmreview.github import REPO_NAME, REPO_OWNER  # noqa: E402
-from lmreview.history import AI_MARK  # noqa: E402
-from lmreview.settings import get  # noqa: E402
+from .asof import commit_at
+from .config import Config
+from .github import REPO_NAME, REPO_OWNER
+from .history import AI_MARK, format_history
+from .settings import get
 
-RAW = Config().data / "raw" / "pr"
-GIT = Config().repo
-OUT = Config().data / "dataset"
+BATCH = 40  # commits per git fetch
+
+
+def have(repo: pathlib.Path, oid: str) -> bool:
+    """True if the commit exists in the local clone."""
+    return subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{oid}^{{commit}}"],
+                          capture_output=True).returncode == 0
+
+
+def wanted(raw: pathlib.Path) -> set[str]:
+    """All commit oids referenced by raw PRs: heads, review commits, comment commits."""
+    oids: set[str] = set()
+    for f in raw.glob("*.json"):
+        pr = json.loads(f.read_text())
+        oids.add(pr["headRefOid"])
+        for r in pr["reviews"]["nodes"]:
+            if r.get("commit"):
+                oids.add(r["commit"]["oid"])
+        for t in pr["reviewThreads"]["nodes"]:
+            for c in t["comments"]["nodes"]:
+                for k in ("commit", "originalCommit"):
+                    if c.get(k):
+                        oids.add(c[k]["oid"])
+    return oids
+
+
+def fetch_commits(cfg: Config) -> None:
+    """Fetch missing commits in batches; report what could not be recovered."""
+    missing = sorted(o for o in wanted(cfg.data / "raw" / "pr") if not have(cfg.repo, o))
+    print(f"missing before: {len(missing)}", flush=True)
+    for i in range(0, len(missing), BATCH):
+        chunk = missing[i:i + BATCH]
+        p = subprocess.run(["git", "-C", str(cfg.repo), "fetch", "-q", "origin", *chunk],
+                           capture_output=True, text=True)
+        if p.returncode != 0:  # one bad sha fails the batch; retry one by one
+            for o in chunk:
+                subprocess.run(["git", "-C", str(cfg.repo), "fetch", "-q", "origin", o],
+                               capture_output=True)
+        print(f"  {min(i + BATCH, len(missing))}/{len(missing)}", flush=True)
+    still = [o for o in missing if not have(cfg.repo, o)]
+    (cfg.data / "unrecoverable_commits.txt").write_text("\n".join(still))
+    print(f"unrecoverable: {len(still)}")
+
+
 PR_URL = f"https://github.com/{REPO_OWNER}/{REPO_NAME}/pull"
 MARGIN = 3
 
@@ -105,25 +147,25 @@ def split_of(created: str) -> str:
     return str(get("dataset", "after"))
 
 
-def git(*args: str) -> subprocess.CompletedProcess:
+def git(repo: pathlib.Path, *args: str) -> subprocess.CompletedProcess:
     """Run git in the repository clone."""
-    return subprocess.run(["git", "-C", str(GIT), *args], capture_output=True, text=True)
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
 
 
 _have: dict[str, bool] = {}
 
 
-def have_commit(oid: str) -> bool:
+def have_commit(repo: pathlib.Path, oid: str) -> bool:
     """True if the commit exists locally."""
     if oid not in _have:
-        _have[oid] = git("cat-file", "-e", f"{oid}^{{commit}}").returncode == 0
+        _have[oid] = git(repo, "cat-file", "-e", f"{oid}^{{commit}}").returncode == 0
     return _have[oid]
 
 
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@", re.M)
 
 
-def lines_changed(c0: str, head: str, path: str, lo: int, hi: int) -> tuple[bool | None, str]:
+def lines_changed(repo: pathlib.Path, c0: str, head: str, path: str, lo: int, hi: int) -> tuple[bool | None, str]:
     """Whether lines [lo, hi] of `path` at c0 were changed by head.
 
     Returns:
@@ -131,9 +173,9 @@ def lines_changed(c0: str, head: str, path: str, lo: int, hi: int) -> tuple[bool
     """
     if c0 == head:
         return False, "no-later-commits"
-    if not (have_commit(c0) and have_commit(head)):
+    if not (have_commit(repo, c0) and have_commit(repo, head)):
         return None, "commit-missing"
-    p = git("diff", "-U0", "-M", c0, head, "--", path)
+    p = git(repo, "diff", "-U0", "-M", c0, head, "--", path)
     if p.returncode != 0:
         return None, "diff-failed"
     if not p.stdout.strip():
@@ -165,8 +207,9 @@ def first_human_review(pr: dict, author: str) -> dict | None:
     return {"time": t, "commit": oid, "reviewer": who, "state": state}
 
 
-def main() -> None:
-    """Build prs.jsonl and comments.jsonl from data/raw/pr/*.json."""
+def derive(cfg: Config) -> None:
+    """Build prs.jsonl and comments.jsonl from <data>/raw/pr/*.json."""
+    RAW, OUT = cfg.data / "raw" / "pr", cfg.data / "dataset"
     OUT.mkdir(parents=True, exist_ok=True)
     prs_out, cm_out = [], []
     for f in sorted(RAW.glob("*.json"), key=lambda p: int(p.stem)):
@@ -206,7 +249,7 @@ def main() -> None:
             c0 = (root.get("originalCommit") or {}).get("oid")
             side = t.get("diffSide")
             if side == "RIGHT" and lo and c0:
-                addressed, why = lines_changed(c0, head, root["path"], lo, hi)
+                addressed, why = lines_changed(cfg.repo, c0, head, root["path"], lo, hi)
             else:
                 addressed, why = None, f"side={side}" if side != "RIGHT" else "no-line"
             lg = login(root)
@@ -257,5 +300,42 @@ def main() -> None:
         c["addressed_reason"] for c in cm_out if c["kind"] == "inline").most_common())
 
 
-if __name__ == "__main__":
-    main()
+MIN_BODY = 80  # a review body alone counts as gold only if it says something
+
+
+def history(raw_dir: pathlib.Path, pr: int, before: str) -> str:
+    """Discussion of `pr` strictly before `before` (ISO time)."""
+    return format_history(json.loads((raw_dir / f"{pr}.json").read_text()), before)
+
+
+def build_samples(cfg: Config) -> None:
+    """Write samples.jsonl."""
+    DS, RAW = cfg.data / "dataset", cfg.data / "raw" / "pr"
+    prs = {json.loads(l)["pr"]: json.loads(l) for l in (DS / "prs.jsonl").open()}
+    cs = [json.loads(l) for l in (DS / "comments.jsonl").open()]
+    repo, raws = str(cfg.repo), {}
+    by: dict[tuple[int, str], list[dict]] = collections.defaultdict(list)
+    moved = lost = 0
+    for c in cs:
+        if c["is_bot"] or c["is_pr_author"] or not c["author"] or not c.get("commit"):
+            continue
+        if c["kind"] == "inline" or (c["kind"] == "review_body" and len(c["body"].strip()) >= MIN_BODY):
+            raw = raws.get(c["pr"]) or raws.setdefault(c["pr"], json.loads((RAW / f"{c['pr']}.json").read_text()))
+            seen = commit_at(raw, c["created"], c["commit"], repo)
+            if seen is None:
+                lost += 1
+                continue
+            moved += seen != c["commit"]
+            by[(c["pr"], seen)].append(c)
+    out = []
+    for (pr, commit), g in sorted(by.items()):
+        t0 = min(c["created"] for c in g)
+        out.append({"pr": pr, "commit": commit, "split": prs[pr]["split"], "time": t0,
+                    "reviewers": sorted({c["author"] for c in g}),
+                    "gold_ids": [c["id"] for c in g], "history": history(RAW, pr, t0),
+                    "approval_only": all(c["kind"] == "review_body" and c["review_state"] == "APPROVED" for c in g)})
+    (DS / "samples.jsonl").write_text("".join(json.dumps(s) + "\n" for s in out))
+    cnt = collections.Counter(s["split"] for s in out)
+    print(f"samples: {dict(cnt)}; with history: {sum(bool(s['history']) for s in out)}; "
+          f"approval only: {sum(s['approval_only'] for s in out)}; gold comments moved to the head "
+          f"seen at review time: {moved}, left out (head not found): {lost}")

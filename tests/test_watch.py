@@ -144,12 +144,12 @@ def test_review_one_and_learn() -> None:
 
 
 def test_split_overlay() -> None:
-    """A home's overlay makes PRs from `since` on train, and derive.split_of follows the settings."""
+    """A home's overlay makes PRs from `since` on train, and dataset.split_of follows the settings."""
     TMP.mkdir(parents=True, exist_ok=True)
     cfg = pathlib.Path(tempfile.mkdtemp(prefix="lmr-cfg-", dir=TMP)) / "config.toml"
     cfg.write_text(watch.overlay("main", "2026-11-20"))
-    code = ("import sys; sys.path.insert(0, 'src'); import derive; "
-            "print(derive.split_of('2026-11-19T00:00:00Z'), derive.split_of('2026-11-21T00:00:00Z'))")
+    code = ("from lmreview import dataset; "
+            "print(dataset.split_of('2026-11-19T00:00:00Z'), dataset.split_of('2026-11-21T00:00:00Z'))")
     env = {**os.environ, "LMREVIEW_CONFIG": str(cfg), "LMREVIEW_DATA": str(cfg.parent), "LMREVIEW_REPO": str(cfg.parent)}
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True)
     assert out.stdout.split()[1] == "train", out.stdout + out.stderr  # (earlier PRs are not collected: start)

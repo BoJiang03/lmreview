@@ -8,18 +8,18 @@
 from __future__ import annotations
 
 import collections as C
+import contextlib
 import datetime as dt
+import io
 import json
-import pathlib
 import subprocess
-import sys
 
+from . import dataset
 from .config import Config
 from .github import PR_Q, REPO_NAME, REPO_OWNER, fetch_edits, gh_graphql
 from .settings import get
 from .workspace import ensure_clone
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
 SEARCH_Q = """
 query($q: String!, $after: String) {
   search(query: $q, type: ISSUE, first: 100, after: $after) {
@@ -81,8 +81,10 @@ def sync(since: str | None = None, cfg: Config | None = None) -> str:
     branch = get("dataset", "branch")
     subprocess.run(["git", "-C", str(cfg.repo), "fetch", "-q", "origin",
                     f"+refs/heads/{branch}:refs/remotes/origin/{branch}"], check=True)
-    for script in ("fetch_commits.py", "derive.py", "samples.py"):
-        subprocess.run([sys.executable, str(ROOT / "src" / script)], check=True, stdout=subprocess.DEVNULL)
+    with contextlib.redirect_stdout(io.StringIO()):
+        dataset.fetch_commits(cfg)
+        dataset.derive(cfg)
+        dataset.build_samples(cfg)
     state.write_text(json.dumps({"last": now}))
     ss = [json.loads(l) for l in (cfg.data / "dataset" / "samples.jsonl").open()]
     return f"synced {len(nums)} PRs; samples by split: {dict(C.Counter(s['split'] for s in ss))}"

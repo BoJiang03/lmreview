@@ -6,7 +6,7 @@ from .asof import as_of
 
 # Marks what `lmreview watch --post` puts on a PR (a review's summary and each of its inline comments): it is
 # the AI's, not the team's, so it is left out of the discussion the agents see and of the human comments
-# learned from (src/derive.py is_bot).
+# learned from (dataset.is_bot).
 AI_MARK = "<!-- lmreview: AI review -->"
 
 
