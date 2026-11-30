@@ -271,8 +271,9 @@ class FakeGH:
     """GitHub as post_payload and retract call it through `gh`: a pending review, threads added by
     GraphQL (one refused when its body holds "REFUSE"), the submit (refused for a body in `fail_submit`)."""
 
-    def __init__(self, fail_submit: tuple = ()) -> None:
+    def __init__(self, fail_submit: tuple = (), stale: list | None = None) -> None:
         self.calls, self.threads, self.fail_submit = [], [], fail_submit
+        self.stale = stale  # pending reviews already on the PR: [(id, body, [comment bodies])]
 
     def __call__(self, cmd: list, **kw: object) -> subprocess.CompletedProcess:
         self.calls.append((cmd, kw.get("input")))
@@ -281,11 +282,24 @@ class FakeGH:
             v = json.loads(kw["input"])["variables"]["input"]
             if "REFUSE" in v["body"]:
                 return ok({"errors": [{"message": "no"}]})
+            if "NULL" in v["body"]:
+                return ok({"data": {"addPullRequestReviewThread": {"thread": None}}})
             self.threads.append(v)
             return ok({"data": {"addPullRequestReviewThread": {"thread": {"id": "T"}}}})
         path = next(a for a in cmd if a.startswith("repos/"))
         if path.endswith("/reviews") and "POST" in cmd:
+            if self.stale:
+                return subprocess.CompletedProcess(cmd, 1, "", "422 one pending review")
             return ok({"id": 9, "node_id": "PRR"})
+        if path.endswith("/reviews") and "--paginate" in cmd:
+            return ok([{"id": i, "state": "PENDING", "body": b} for i, b, _ in self.stale or []])
+        if "/reviews/" in path and path.endswith("/comments") and self.stale is not None and "--paginate" in cmd:
+            rid = int(path.split("/")[-2])
+            return ok([{"body": c} for i, _, cs in self.stale for c in cs if i == rid])
+        if "DELETE" in cmd and self.stale:
+            rid = int(path.split("/")[-1])
+            self.stale = [x for x in self.stale if x[0] != rid]
+            return ok({})
         if path.endswith("/events"):
             body = json.loads(kw["input"])["body"]
             if body in self.fail_submit:
@@ -346,6 +360,29 @@ def test_file_comments_posted_and_retracted() -> None:
     assert gh.threads[0]["subjectType"] == "FILE" and gh.threads[1]["line"] == 12 and gh.threads[0]["pullRequestReviewId"] == "PRR"
     assert "REFUSE list" in review["body"] and why == "1 threads GitHub refused are in the summary"
     assert json.loads(gh.calls[0][1]) == {"commit_id": "c" * 40}  # opened pending: nothing sent before the threads
+    payload["file_comments"][1]["body"] = "NULL list"  # GitHub answering a null thread: also to the summary
+    gh = FakeGH()
+    real, watch.subprocess.run = watch.subprocess.run, gh
+    try:
+        review, why = watch.post_payload("o/r", 1, payload)
+    finally:
+        watch.subprocess.run = real
+    assert "NULL list\n\n**Where:** `b.py`" in review["body"]
+
+
+def test_stale_pending_review() -> None:
+    """A pending review we left (no summary, only our comments) is deleted and the post goes through; a
+    draft with the person's own words blocks the post and is kept."""
+    from lmreview.history import AI_MARK
+    payload = {"commit_id": "c", "body": "S", "refs": {}, "comments": [], "file_comments": []}
+    for stale, posted in (([(4, "", [AI_MARK + " x"])], True), ([(4, "", ["my own note"])], False)):
+        gh = FakeGH(stale=stale)
+        real, watch.subprocess.run = watch.subprocess.run, gh
+        try:
+            review, why = watch.post_payload("o/r", 1, payload)
+        finally:
+            watch.subprocess.run = real
+        assert bool(review) == posted and (gh.stale == [] if posted else gh.stale == stale), (stale, why)
 
     from lmreview.history import AI_MARK
     deleted = []

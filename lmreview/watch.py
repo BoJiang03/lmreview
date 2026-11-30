@@ -652,9 +652,13 @@ def post_payload(repo: str, n: int, payload: dict) -> tuple[dict | None, str]:
     from .ghreview import FINDING_MARK, REF, render_refs
     titles = payload.get("refs") or {}
     threads = sorted(payload.get("comments", []) + (payload.get("file_comments") or []), key=lambda c: c.get("order", 0))
-    p = subprocess.run(["gh", "api", "-X", "POST", f"repos/{repo}/pulls/{n}/reviews", "--input", "-"],
-                       input=json.dumps({"commit_id": payload["commit_id"]}), capture_output=True, text=True)
-    if p.returncode:  # e.g. a pending review of ours left on the PR: GitHub allows one
+    def open_pending() -> subprocess.CompletedProcess:
+        return subprocess.run(["gh", "api", "-X", "POST", f"repos/{repo}/pulls/{n}/reviews", "--input", "-"],
+                              input=json.dumps({"commit_id": payload["commit_id"]}), capture_output=True, text=True)
+    p = open_pending()
+    if p.returncode and _drop_stale_pending(repo, n):  # GitHub allows one pending review: one we left behind
+        p = open_pending()
+    if p.returncode:
         return None, "could not open a pending review: " + (p.stderr or p.stdout).strip()[:300]
     pending = json.loads(p.stdout)
     lost = []
@@ -666,8 +670,10 @@ def post_payload(repo: str, n: int, payload: dict) -> tuple[dict | None, str]:
             where = {"path": c["path"], "line": c["line"], "side": c.get("side", "RIGHT"),
                      **({"startLine": c["start_line"], "startSide": c.get("start_side", "RIGHT")}
                         if c.get("start_line") else {})}
-        if not _graphql(ADD_THREAD, {"input": {"pullRequestReviewId": pending["node_id"], "body": body, **where}}):
-            lost.append(c["body"])
+        d = _graphql(ADD_THREAD, {"input": {"pullRequestReviewId": pending["node_id"], "body": body, **where}})
+        if not ((d or {}).get("addPullRequestReviewThread") or {}).get("thread"):  # GitHub can answer a null thread
+            at = f"`{c['path']}" + (f":{c['line']}" if c.get("line") else "") + "`"
+            lost.append(f"{c['body']}\n\n**Where:** {at}")  # a line comment's text does not repeat its place
     body = payload["body"] + ("\n\n### Not posted as a thread\n\n" + "\n\n".join(lost) if lost else "")
     s = subprocess.run(["gh", "api", "-X", "POST", f"repos/{repo}/pulls/{n}/reviews/{pending['id']}/events",
                         "--input", "-"], input=json.dumps({"event": "COMMENT", "body": render_refs(body, titles)}),
@@ -705,6 +711,28 @@ def post_payload(repo: str, n: int, payload: dict) -> tuple[dict | None, str]:
 
 ADD_THREAD = """mutation($input: AddPullRequestReviewThreadInput!) {
   addPullRequestReviewThread(input: $input) { thread { id } } }"""
+
+
+def _drop_stale_pending(repo: str, n: int) -> bool:
+    """Delete a pending review we left on PR `n` (a post stopped between opening and submitting it):
+    pending reviews are seen only by their author, so one with no summary whose comments are all ours.
+    A draft the account's person writes by hand has their text in it and is never touched.
+
+    Returns:
+        whether one was deleted.
+    """
+    from .history import AI_MARK
+    p = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/pulls/{n}/reviews"], capture_output=True, text=True)
+    for r in json.loads(p.stdout or "[]") if p.returncode == 0 else []:
+        if r.get("state") != "PENDING" or (r.get("body") or "").strip():
+            continue
+        q = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/pulls/{n}/reviews/{r['id']}/comments"],
+                           capture_output=True, text=True)
+        cs = json.loads(q.stdout or "[]") if q.returncode == 0 else None
+        if cs is not None and all(AI_MARK in (c.get("body") or "") for c in cs):
+            return subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/pulls/{n}/reviews/{r['id']}"],
+                                  capture_output=True).returncode == 0
+    return False
 
 
 def _graphql(query: str, variables: dict) -> dict | None:

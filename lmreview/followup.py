@@ -113,6 +113,9 @@ def _item(t: dict, th: dict | None) -> str:
     where = f"{loc['path']}:{loc.get('start') or ''}" if loc else f.get("scope") or "pr"
     out = [f"## key {t['key']} ({f.get('severity')}, {where}, raised on {t['commit'][:8]}; "
            f"last status: {t['status']})", f"{f.get('title', '')}", str(f.get("body", ""))[:1500]]
+    if (th or {}).get("shared") and th.get("replies"):
+        out.append("(the replies below are in the thread of the folded list of minor/nit findings: each may be "
+                   "about another finding of that list; apply only what is about this one)")
     for x in (th or {}).get("replies") or []:
         out.append(f"> reply by {x['who']}: {x['body'][:1200]}")
     if not (th or {}).get("replies"):

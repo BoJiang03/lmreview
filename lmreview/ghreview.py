@@ -264,10 +264,14 @@ def file_for(f: Finding, lines: dict) -> str | None:
 
 
 def changed_files(lines: dict) -> dict[str, int]:
-    """The diff's files (commentable's keys) with how many of their lines can take a comment."""
+    """The diff's files (commentable's keys) with how many of their new-side lines can take a comment: a
+    renamed file's old path is not a file GitHub takes a comment on. Old-side paths only when the diff has
+    no new side (it only deletes)."""
+    side = "RIGHT" if any(s == "RIGHT" for _, s in lines) else "LEFT"
     files: dict[str, int] = {}
-    for (path, _side), ls in lines.items():
-        files[path] = files.get(path, 0) + len(ls)
+    for (path, s), ls in lines.items():
+        if s == side:
+            files[path] = files.get(path, 0) + len(ls)
     return files
 
 
