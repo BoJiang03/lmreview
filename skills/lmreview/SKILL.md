@@ -86,13 +86,17 @@ LMR review <PR number or link> [--commit <sha>] --format json > <scratch>/lmrevi
 | change settings | `LMR watch set OWNER/NAME [--post/--no-post] [--learn/--no-learn] [--from WHEN] [--max-reviews N] ...` | free |
 | review chosen PRs now | `LMR watch review OWNER/NAME [--prs N ...] [--oldest N] [--newest N] [--from/--to WHEN] [--again] [--dry-run]` | paid; posts if `post` is on |
 | follow in the background | `LMR watch start [--interval S]`, `LMR watch stop` | paid each cycle; posts if `post` is on |
-| progress, settings, spend | `LMR watch status` (log: `~/.cache/lmreview/watch/watch.log`) | free |
+| progress, settings, spend, backlog | `LMR watch status` (log: `~/.cache/lmreview/watch/watch.log`) | free |
 | take an AI review back | `LMR watch retract OWNER/NAME PR [--review ID]` | writes GitHub |
 | post a saved review again | `LMR watch repost OWNER/NAME PR` | writes GitHub |
 
 - "Review all the PRs of X": run `watch review X --dry-run` first and report the count and the estimate
   (count × $0.70–1.10). Then run `watch review X` (all at once), or `watch start` to spread the work over
   cycles of `--max-reviews` PRs (default 5) every 10 minutes. Both skip heads already reviewed, drafts and bots.
+- On GitHub, someone with write access asks for a review now by commenting `/lmreview review` (or `/lmreview deep`)
+  or adding the label `lmreview-review`; the next cycle (within about 10 minutes) takes it first. Each head shows
+  a commit status `lmreview` (in progress / N blocker/major open / ready / needs a human).
+- If the backlog in `watch status` grows, raise `--max-reviews` (more reviews at once, faster quota use).
 - A new push to a reviewed PR gets a follow-up review that tracks the earlier findings. After two clean
   rounds, an author dispute, or `--max-rounds` rounds, the PR is labeled `lmreview-ready` or
   `lmreview-needs-human`. A PR labeled `lmreview-deep` gets a deep review.

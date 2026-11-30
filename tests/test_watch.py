@@ -539,6 +539,101 @@ def test_reviews_run_at_once() -> None:
     assert sorted(saved["reviewed"]) == ["1", "2", "3", "4"] and saved["spent"]["review"] == 2.0
 
 
+def comment(i: int, body: str, assoc: str = "COLLABORATOR", at: str = "2026-11-26T00:00:00Z") -> dict:
+    return {"databaseId": i, "body": body, "createdAt": at, "authorAssociation": assoc, "author": {"login": "bob"}}
+
+
+def test_asks() -> None:
+    """A /lmreview command counts from someone with write access, once, and only since the repository was
+    added; the label asks too; `deep` wins."""
+    _, w = new_home()
+    p = pr(1, "a" * 40) | {"comments": {"nodes": [
+        comment(10, "/lmreview review please"), comment(11, "/lmreview review", assoc="NONE"),
+        comment(12, "/lmreview deep", at="2026-11-01T00:00:00Z"), comment(13, "see /lmreview review"),
+        comment(14, "  /lmreview deep\nthanks")]}}
+    assert watch.asks(w, p) == ("deep", [10, 14], False)
+    w["reviewed"]["1"] = {"asks_done": [10, 14]}
+    assert watch.asks(w, p) == (None, [], False)
+    labeled = pr(2, "b" * 40) | {"labels": {"nodes": [{"name": watch.ASK_LABEL}]}}
+    assert watch.asks(w, labeled) == ("review", [], True)
+    assert watch.deep_of(w["settings"], {"asked": "deep"}) == 5
+
+
+def test_cycle_asked_first_acked_and_statused() -> None:
+    """An asked PR goes first, even handed over and already reviewed at this head; its asks are acknowledged
+    on GitHub; every review sets the commit status, and a posted review is not posted twice."""
+    home, w = new_home(post=True, max_reviews=1)
+    w["reviewed"]["2"] = {"commit": "2" * 40, "ok": True, "file": str(home / "reviews" / "x"),
+                          "handoff": {"decision": "ready"}, "at": "2026-11-26T00:00:00Z"}
+    watch.save(home, w)
+    prs = [pr(1, "1" * 40, created="2026-11-18T00:00:00Z"),
+           pr(2, "2" * 40) | {"comments": {"nodes": [comment(20, "/lmreview review")]}}]
+    api, statuses, posts = [], [], []
+    real = (watch.open_prs, ghreview.api, ghreview.set_status, ghreview.post_review, watch.publish_book)
+    watch.open_prs = lambda repo: prs
+    ghreview.api = lambda m, path, body=None: api.append((m, path, body)) or subprocess.CompletedProcess([], 0, "", "")
+    ghreview.set_status = lambda repo, sha, state, desc, url=None: statuses.append((sha[:1], state, desc)) or True
+    ghreview.post_review = lambda repo, n, out, again=False: posts.append(n) or ("U", "")
+    watch.publish_book = lambda home, w: None
+    calls: list = []
+    watch.lmreview = fake_lmreview(calls, write={"cost": 0.1, "findings": [{"severity": "major"}]})
+    try:
+        out = watch.cycle(home)
+        assert [c[1] for c in calls if c[0] == "review"] == ["2"] and "1 asked by people" in out, out
+        assert api == [("POST", "repos/o/r/issues/comments/20/reactions", {"content": "eyes"})], api
+        assert statuses == [("2", "pending", "review in progress"), ("2", "success", "AI review done: ready for human review")], statuses
+        w = watch.load(home)
+        assert w["reviewed"]["2"]["asks_done"] == [20] and w["reviewed"]["2"]["handoff"]["decision"] == "ready"
+        assert watch.asks(w, prs[1])[0] is None and len(w["recent_cycles"]) == 1
+        # the next cycle: #1 (auto), status "1 blocker/major open"
+        statuses.clear()
+        watch.cycle(home)
+        assert statuses[-1] == ("1", "success", "1 blocker/major open"), statuses
+        line = watch.backlog(watch.load(home), prs, now=NOW)
+        assert line == "backlog: none", line
+    finally:
+        watch.open_prs, ghreview.api, ghreview.set_status, ghreview.post_review, watch.publish_book = real
+
+
+def test_late_record() -> None:
+    """A review that finished after the last record (the watcher stopped before recording it) is recorded
+    without a new run."""
+    home, w = new_home()
+    calls: list = []
+    watch.lmreview = fake_lmreview(calls, write={"cost": 1.0, "findings": []})
+    watch.review_one(home, w, pr(3, "3" * 40), post=False)
+    assert w["reviewed"]["3"].get("pending") == "confirm"
+    w["reviewed"]["3"]["at"] = "2026-01-01T00:00:00Z"
+    (home / "reviews" / f"3-{'3' * 8}-2.json").write_text(json.dumps({"cost": 1.0, "findings": []}))
+    n = len(calls)
+    line = watch.review_one(home, w, pr(3, "3" * 40), post=False)
+    assert len(calls) == n and "recorded late" in line and w["reviewed"]["3"]["file"].endswith("-2"), line
+
+
+def test_post_review_once() -> None:
+    """A review whose mark is already on the PR is not posted again; `again` posts it anyway."""
+    home, _ = new_home()
+    out = home / "reviews" / "1-abc"
+    out.parent.mkdir(exist_ok=True)
+    pathlib.Path(str(out) + ".ghreview.json").write_text(json.dumps(
+        {"commit_id": "c", "body": "<!-- lmreview: AI review -->\nhi", "comments": [], "refs": {}}))
+    mark = ghreview.POST_MARK.format("1-abc")
+    gh = FakeGH(stale=[])
+    real_paginate = gh.__call__
+
+    def call(cmd: list, **kw: object) -> subprocess.CompletedProcess:
+        if "--paginate" in cmd and cmd[-1].endswith("/reviews"):
+            return subprocess.CompletedProcess(cmd, 0, json.dumps([{"body": "x " + mark, "html_url": "OLD"}]), "")
+        return real_paginate(cmd, **kw)
+    real, ghreview.subprocess.run = ghreview.subprocess.run, call
+    try:
+        assert ghreview.post_review("o/r", 1, out) == ("OLD", "already posted")
+        url, _ = ghreview.post_review("o/r", 1, out, again=True)
+        assert url == "R" and any(mark in (i or "") for _, i in gh.calls), gh.calls
+    finally:
+        ghreview.subprocess.run = real
+
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):

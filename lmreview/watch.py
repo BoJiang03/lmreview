@@ -71,6 +71,9 @@ DEFAULTS = {"review": True, "learn": True, "post": False, "drafts": False, "sett
             "book_repo": None}     # owner/name of a public repository to publish the rulebook to (branch BOOK_BRANCH),
                                    # so a posted review links its rules; None: not published, not linked
 BOOK_BRANCH = "rulebooks"
+ASK_LABEL = "lmreview-review"  # a PR labeled so is reviewed in the next cycle (the label is then removed)
+ASK_CMD = re.compile(r"\s*/lmreview\s+(review|deep)\b")  # a comment asking for a review now
+WRITERS = {"OWNER", "MEMBER", "COLLABORATOR"}  # whose commands count (authorAssociation)
 MAX_FAILS = 3  # review attempts on one head before it is skipped until the PR is pushed again
 
 OPEN_Q = """
@@ -79,7 +82,9 @@ query($owner: String!, $name: String!, $after: String) {
     pullRequests(states: OPEN, first: 100, after: $after, orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
       nodes { number title isDraft headRefOid createdAt updatedAt baseRefName author { login __typename }
-              labels(first: 30) { nodes { name } } }
+              labels(first: 30) { nodes { name } }
+              commits(last: 1) { nodes { commit { committedDate } } }
+              comments(last: 30) { nodes { databaseId body createdAt authorAssociation author { login } } } }
     }
   }
 }"""
@@ -424,6 +429,80 @@ def pick_prs(w: dict, prs: list[dict], oldest: int | None = None, newest: int | 
     return sel
 
 
+def labels_of(pr: dict) -> set[str]:
+    return {x.get("name") for x in ((pr.get("labels") or {}).get("nodes") or [])}
+
+
+def asks(w: dict, pr: dict) -> tuple[str | None, list[int], bool]:
+    """What people asked of `pr` since the repository was added: a `/lmreview review|deep` comment by someone
+    with write access not handled yet, or the ASK_LABEL label.
+
+    Returns:
+        (None | "review" | "deep", the ids of the comments asking, whether the label asks).
+    """
+    done = set((w["reviewed"].get(str(pr["number"])) or {}).get("asks_done") or [])
+    kind, ids = None, []
+    for c in ((pr.get("comments") or {}).get("nodes") or []):
+        m = ASK_CMD.match(c.get("body") or "")
+        if not m or c.get("authorAssociation") not in WRITERS or c.get("databaseId") in done \
+                or (c.get("createdAt") or "") < w.get("added", ""):
+            continue
+        ids.append(c["databaseId"])
+        kind = "deep" if m[1] == "deep" or kind == "deep" else "review"
+    label = ASK_LABEL in labels_of(pr)
+    return kind or ("review" if label else None), ids, label
+
+
+def asked_prs(w: dict, prs: list[dict]) -> list[dict]:
+    """The open PRs someone asked to review now (asks), oldest created first, each with "asked" set; drafts,
+    handed-over PRs and reviewed heads included: a person asked."""
+    out = []
+    for pr in prs:
+        kind, _, _ = asks(w, pr)
+        if kind:
+            out.append({**pr, "asked": kind})
+    return sorted(out, key=lambda p: p["createdAt"])
+
+
+def ack(w: dict, pr: dict) -> None:
+    """Mark the asks of `pr` handled (saved by the caller), on GitHub too: an eyes reaction on each comment,
+    the label removed."""
+    _, ids, label = asks(w, pr)
+    rec = w["reviewed"].setdefault(str(pr["number"]), {})
+    rec["asks_done"] = (rec.get("asks_done") or [])[-50:] + ids
+    for i in ids:
+        ghreview.api("POST", f"repos/{w['repo']}/issues/comments/{i}/reactions", {"content": "eyes"})
+    if label:
+        ghreview.api("DELETE", f"repos/{w['repo']}/issues/{pr['number']}/labels/{ASK_LABEL}")
+
+
+def backlog(w: dict, prs: list[dict], now: dt.datetime | None = None) -> str:
+    """One line: the heads waiting for a review (asked by people, to confirm), the longest wait, and how long
+    the cycles would take to clear them (from the recent cycles' pace)."""
+    s = w["settings"]
+    asked = asked_prs(w, prs)
+    auto = [p for p in pick_prs(w, prs, lo=s["review_from"], hi=s["review_to"])
+            if p["number"] not in {a["number"] for a in asked}]
+    todo = asked + auto
+    if not todo:
+        return "backlog: none"
+    conf = sum((w["reviewed"].get(str(p["number"])) or {}).get("pending") == "confirm" for p in auto)
+    now = now or _now()
+    def since(p: dict) -> dt.datetime:
+        c = ((p.get("commits") or {}).get("nodes") or [{}])[-1].get("commit") or {}
+        return _parse(max(p["createdAt"], c.get("committedDate") or "", w.get("added") or ""))  # waiting for us
+    old = min(todo, key=since)
+    wait = int((now - since(old)).total_seconds() // 60)
+    starts = [_parse(x) for x in w.get("recent_cycles") or []]
+    cycles = -(-len(todo) // max(1, int(s["max_reviews"])))
+    eta = ""
+    if len(starts) >= 2:
+        per = (starts[-1] - starts[0]).total_seconds() / (len(starts) - 1)
+        eta = f" ≈ {cycles * per / 60:.0f} min"
+    return (f"backlog: {len(todo)} heads ({len(asked)} asked by people, {conf} to confirm); oldest waiting "
+            f"{wait // 60}h{wait % 60:02d}m (#{old['number']}); at {s['max_reviews']}/cycle {cycles} cycle(s){eta}")
+
+
 def _range_note(s: dict) -> str:
     """The settings' range of PRs a cycle reviews, as text ("" when it is every PR)."""
     lo, hi = s.get("review_from"), s.get("review_to")
@@ -437,7 +516,7 @@ def deep_of(s: dict, pr: dict) -> int:
     """How many main reviews `pr` gets at most: settings' "deep" when it carries the "deep_label" label and
     "deep" > 1, else 0 (a normal review)."""
     names = {x.get("name") for x in ((pr.get("labels") or {}).get("nodes") or [])}
-    d = int(s.get("deep") or 0) if s.get("deep_label") and s["deep_label"] in names else 0
+    d = int(s.get("deep") or 0) if pr.get("asked") == "deep" or (s.get("deep_label") and s["deep_label"] in names) else 0
     return d if d > 1 else 0
 
 
@@ -475,10 +554,14 @@ def review_one(home: pathlib.Path, w: dict, pr: dict, post: bool, skip_rebase: b
     n, c = pr["number"], pr["headRefOid"]
     prev = w["reviewed"].get(str(n)) or {}
     patch = patch_id(home, w["repo"], n, c)
-    if skip_rebase and prev.get("ok") and prev.get("commit") != c and patch and patch == prev.get("patch"):
+    if skip_rebase and not pr.get("asked") and prev.get("ok") and prev.get("commit") != c and patch \
+            and patch == prev.get("patch"):
         with _W:
             w["reviewed"][str(n)] = {**prev, "commit": c, "at": _iso(_now()), "rebased_from": prev["commit"]}
             save(home, w)
+        if post:
+            ghreview.set_status(w["repo"], c, "success", f"a rebase of {prev['commit'][:8]}, reviewed there",
+                                prev.get("posted"))
         return f"#{n} {c[:8]}: the PR's diff is that of {prev['commit'][:8]} (a rebase): not reviewed again"
     deep = deep_of(w["settings"], pr)
     name = f"{n}-{c[:8]}" + ("-deep" if deep > 1 else "")
@@ -486,7 +569,16 @@ def review_one(home: pathlib.Path, w: dict, pr: dict, post: bool, skip_rebase: b
     while out.with_suffix(".json").exists():  # the same head again (a confirmation, --again): keep the earlier one
         k += 1
         out = home / "reviews" / f"{name}-{k}"
+    last = home / "reviews" / (name if k == 2 else f"{name}-{k - 1}")
+    recorded = {prev.get("file"), prev.get("last_ok_file")}
+    if k > 1 and str(last) not in recorded and prev.get("at") \
+            and last.with_suffix(".json").stat().st_mtime > _parse(prev["at"]).timestamp():
+        # finished after the last record, but the watcher stopped before recording it: record it, no new run
+        with _W:
+            return _record(home, w, pr, post, last, 0, "", deep, patch) + " (recorded late)"
     out.parent.mkdir(exist_ok=True)
+    if post:
+        ghreview.set_status(w["repo"], c, "pending", "deep review in progress" if deep > 1 else "review in progress")
     prior = prior_record(home, w, n, c)
     code, log = lmreview(home, w["repo"], ["review", str(n), "--commit", c, "--out", str(out)]
                          + (["--deep", str(deep)] if deep > 1 else [])
@@ -503,7 +595,7 @@ def _record(home: pathlib.Path, w: dict, pr: dict, post: bool, out: pathlib.Path
     s = w["settings"]
     prev = w["reviewed"].get(str(n)) or {}
     fails = prev.get("fails", 0) if prev.get("commit") == c else 0
-    keep = {k: prev[k] for k in ("rounds", "clean", "patch", "handoff") if k in prev}
+    keep = {k: prev[k] for k in ("rounds", "clean", "patch", "handoff", "asks_done") if k in prev}
     rec = {**keep, "commit": c, "at": _iso(_now()), "ok": code == 0 and out.with_suffix(".json").exists(),
            **({"deep": deep} if deep > 1 else {})}
     if not rec["ok"]:
@@ -516,6 +608,10 @@ def _record(home: pathlib.Path, w: dict, pr: dict, post: bool, out: pathlib.Path
                                  **({"pending": prev["pending"]} if prev.get("pending") else {}),
                                  "fails": fails + 1, "error": log.strip().splitlines()[-1:] or [""]}
         save(home, w)
+        if post:
+            ghreview.set_status(w["repo"], c, "pending" if fails + 1 < MAX_FAILS else "error",
+                                f"review failed, will retry ({fails + 1}/{MAX_FAILS})" if fails + 1 < MAX_FAILS
+                                else f"review failed {MAX_FAILS} times; push, or comment /lmreview review")
         return f"#{n} {c[:8]}: review FAILED ({fails + 1}/{MAX_FAILS}), see {home / 'logs'}"
     r = json.loads(out.with_suffix(".json").read_text())
     rec["file"] = str(out)
@@ -557,9 +653,24 @@ def _record(home: pathlib.Path, w: dict, pr: dict, post: bool, out: pathlib.Path
         line += f"; handed to people ({st['decision']}): {ho['done']}"
     elif st["decision"] == "confirm" and not rec.get("handoff"):
         line += "; no blocker/major: one more review of this head to confirm"
+    if post:
+        ghreview.set_status(w["repo"], c, *status_of(r, rec), rec.get("posted"))
     w["reviewed"][str(n)] = rec
     save(home, w)
     return line
+
+
+def status_of(r: dict, rec: dict) -> tuple[str, str]:
+    """The commit status after review `r` recorded as `rec`: (state, description)."""
+    ho = rec.get("handoff")
+    if ho:
+        return "success", ("AI review done: ready for human review" if ho["decision"] == "ready"
+                           else f"AI review done: needs a human ({ho['decision']})")
+    if rec.get("pending") == "confirm":
+        return "pending", "no blocker/major; one more review to confirm"
+    new, still, disputed = handoff.open_severe(r)
+    k = len(new) + len(still)
+    return "success", f"{k} blocker/major open" if k else "no blocker/major"
 
 
 def review_many(home: pathlib.Path, w: dict, prs: list[dict], post: bool, dry_run: bool = False,
@@ -620,7 +731,7 @@ def repost(repo: str, n: int) -> str:
     p = subprocess.run([sys.executable, "-c", code, str(out)], env=env_for(home, w["repo"]), capture_output=True, text=True)
     if p.returncode:
         raise RuntimeError(p.stderr.strip()[-500:])
-    url, why = ghreview.post_review(w["repo"], n, out)
+    url, why = ghreview.post_review(w["repo"], n, out, again=True)
     if not url:
         raise RuntimeError(f"post failed: {why}")
     rec["posted"] = url
@@ -698,12 +809,22 @@ def cycle(home: pathlib.Path, dry_run: bool = False, now: dt.datetime | None = N
         s, repo, lines = w["settings"], w["repo"], []
         if s["review"]:
             prs = open_prs(repo)
-            todo = pick_prs(w, prs, lo=s["review_from"], hi=s["review_to"])
+            asked = asked_prs(w, prs)
+            todo = asked + [p for p in pick_prs(w, prs, lo=s["review_from"], hi=s["review_to"])
+                            if p["number"] not in {a["number"] for a in asked}]
             drafts = sum(p["isDraft"] for p in prs) if not s["drafts"] else 0
             lines.append(f"review: {len(prs)} open PRs ({drafts} drafts, {sum(map(is_bot, prs))} by bots: skipped), "
-                         f"{len(todo)} with an unreviewed head" + _range_note(s)
-                         + (f", reviewing {min(len(todo), s['max_reviews'])} now" if todo else ""))
-            lines += ["  " + x for x in review_many(home, w, todo[:s["max_reviews"]], s["post"], dry_run)]
+                         f"{len(todo)} with an unreviewed head" + (f" ({len(asked)} asked by people)" if asked else "")
+                         + _range_note(s) + (f", reviewing {min(len(todo), s['max_reviews'])} now" if todo else ""))
+            now_ = todo[:s["max_reviews"]]
+            if not dry_run:
+                w.setdefault("recent_cycles", []).append(_iso(_now()))
+                w["recent_cycles"] = w["recent_cycles"][-6:]
+                for p in now_:
+                    if p.get("asked") and s["post"]:
+                        ack(w, p)
+                save(home, w)
+            lines += ["  " + x for x in review_many(home, w, now_, s["post"], dry_run)]
             if s["post"] and not dry_run:
                 lines += ["  " + x for x in relabel(w)]
         if s["learn"]:
@@ -823,11 +944,16 @@ def status() -> str:
         head = h / "state" / "HEAD.json"
         v = f"v{json.loads(head.read_text())['version']:04d}" if head.exists() else "none"
         s = w["settings"]
-        out.append(f"{w['repo']} ({h})\n  book {v}; {len(w['reviewed'])} PRs reviewed, {len(w['learned'])} samples "
+        out.append(f"{w['repo']} ({h})\n  book {v}; {sum(1 for r in w['reviewed'].values() if r.get('commit'))} PRs reviewed, {len(w['learned'])} samples "
                    f"learned; spent review ${w['spent']['review']:.2f}, learn ${w['spent']['learn']:.2f}; "
                    f"{w['cycles']} cycles, last {w['last_cycle'] or 'never'}\n  review {s['review']} (post {s['post']}, "
                    f"drafts {s['drafts']}, at most {s['max_reviews']}/cycle"
                    + _range_note(s) + f"); learn {s['learn']} (from {w['learn_from']}, "
                    f"settle {s['settle_hours']}h, at most {s['max_learn']} samples/cycle, round cap "
                    f"{'default' if s['round_cost'] is None else '$' + str(s['round_cost'])})")
+        if s["review"]:
+            try:
+                out.append("  " + backlog(w, open_prs(w["repo"])))
+            except Exception as e:  # noqa: BLE001 (GitHub unreachable: the rest of the status still shows)
+                out.append(f"  backlog: unknown ({type(e).__name__}: {str(e)[:100]})")
     return "\n".join(out + ([] if len(out) > 1 else [f"nothing watched under {root()}"]))

@@ -110,12 +110,20 @@ lmreview watch start                          # every 10 minutes, in the backgro
   blocker/major, when the author disputes one, or after `--max-rounds` (5) rounds: it is labeled
   `lmreview-ready` or `lmreview-needs-human` and not reviewed again on its own. `lmreview review N --prior
   REVIEW.json` runs a follow-up by hand. See docs/followup-review.md.
+- **Asking for a review.** Someone with write access comments `/lmreview review` (or `/lmreview deep`) on a PR, or
+  labels it `lmreview-review`: the next cycle reviews its head first, even a head already reviewed or a PR already
+  handed to people. The watcher answers the comment with an 👀 reaction and removes the label. A command counts once.
+- **Status on the commit.** Each reviewed head gets a commit status `lmreview` next to the PR's checks: pending while
+  it is reviewed or waits for its confirmation review, then "N blocker/major open", "no blocker/major" or
+  "ready for human review" / "needs a human", linked to the review (error after 3 failed tries).
+- **Backlog.** `watch status` shows, per repository, the heads waiting (asked by people, to confirm), the longest
+  wait, and how many cycles clear them. More at once: `watch set OWNER/NAME --max-reviews N`.
 - **Deep review.** A PR labeled `lmreview-deep` gets a deep review (`--deep-label`, `--deep N`, default 5;
   `--deep-label ''` turns it off). A head already reviewed normally is reviewed again once the label is added.
 - **Posting.** A GitHub review per PR head: a summary, and a thread per blocker/major finding or finding
   citing a team rule (a comment on its line of the diff, else on a file of the diff), plus one thread for the
   folded list of the other minor/nit, each saying whether it
-  rests on a team rule or is general review. `watch retract OWNER/NAME PR` takes one back (GitHub cannot delete
+  rests on a team rule or is general review. A review is posted once: if the watcher stopped after posting, it records it without posting again. `watch retract OWNER/NAME PR` takes one back (GitHub cannot delete
   a submitted review); `watch repost` posts a saved one again in the current format.
 
 ### The process and its state

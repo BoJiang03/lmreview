@@ -245,7 +245,9 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
     body += ["", "<sub>An AI review: it can be wrong, so reply on a comment that is, or resolve it. "
              + "Each finding says what it rests on: a team rule (learned from this team's past reviews) or "
                "general review (the reviewer's own judgement). "
-             + f"Reviewer {r.get('reviewer', '')} · ${float(r.get('cost') or 0):.2f}</sub>"]
+             + f"Reviewer {r.get('reviewer', '')} · ${float(r.get('cost') or 0):.2f}<br>"
+             + f"This review is of commit `{commit[:10]}`; a new push gets a follow-up review. Someone with write "
+               "access can comment `/lmreview review` (or `/lmreview deep`) to ask for one now.</sub>"]
     return {"commit_id": commit, "event": "COMMENT", "body": "\n".join(body), "comments": comments,
             "file_comments": on_file, "refs": {f.id: f.title for f in fs}}
 
@@ -283,20 +285,59 @@ def most_changed(lines: dict) -> str | None:
 
 # ---- posting --------------------------------------------------------------------------------------
 
-def post_review(repo: str, n: int, out: pathlib.Path) -> tuple[str | None, str]:
+POST_MARK = "<!-- lmreview-post: {} -->"  # in a posted summary: which saved review it is (post_review)
+STATUS_CONTEXT = "lmreview"
+
+
+def api(method: str, path: str, body: dict | None = None) -> subprocess.CompletedProcess:
+    """One GitHub REST call through `gh api` (`body` sent as JSON)."""
+    return subprocess.run(["gh", "api", "-X", method, path] + (["--input", "-"] if body is not None else []),
+                          input=json.dumps(body) if body is not None else None, capture_output=True, text=True)
+
+
+def set_status(repo: str, sha: str, state: str, description: str, url: str | None = None) -> bool:
+    """The `lmreview` commit status of `sha` (shown with the PR's checks): state pending | success | error.
+    Returns whether GitHub took it; a failure does not stop the review."""
+    body = {"state": state, "context": STATUS_CONTEXT, "description": description[:140]}
+    if url:
+        body["target_url"] = url
+    return api("POST", f"repos/{repo}/statuses/{sha}", body).returncode == 0
+
+
+def posted_already(repo: str, n: int, mark: str) -> str | None:
+    """The URL of a review on PR `n` whose summary holds `mark` (it was posted, but its record was not saved:
+    the watcher stopped in between), else None."""
+    p = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/pulls/{n}/reviews"], capture_output=True, text=True)
+    if p.returncode:
+        return None
+    try:
+        rs = json.loads(p.stdout.replace("][", ","))
+    except ValueError:
+        return None
+    return next((r.get("html_url") for r in rs if mark in (r.get("body") or "")), None)
+
+
+def post_review(repo: str, n: int, out: pathlib.Path, again: bool = False) -> tuple[str | None, str]:
     """Post <out>.ghreview.json as a review of PR `n`; if GitHub refuses its inline comments (a line not in
-    the diff it computes, 422), post <out>.ghreview-flat.json (every finding in the summary) instead.
+    the diff it computes, 422), post <out>.ghreview-flat.json (every finding in the summary) instead. The
+    summary is marked with the saved review's name: a review already on the PR with that mark is not posted
+    twice (`again`: post anyway, as `watch repost` does).
 
     Returns:
         (the review's URL or None, what went wrong).
     """
+    mark = POST_MARK.format(out.name)
+    if not again and (url := posted_already(repo, n, mark)):
+        return url, "already posted"
     why = ""
     for name in (".ghreview.json", ".ghreview-flat.json"):
         payload = pathlib.Path(str(out) + name)
         if not payload.exists():
             why = f"{payload.name} missing"
             continue
-        r, why = post_payload(repo, n, json.loads(payload.read_text()))
+        payload = json.loads(payload.read_text())
+        payload["body"] = payload["body"].replace(AI_MARK, AI_MARK + "\n" + mark, 1)
+        r, why = post_payload(repo, n, payload)
         if r:
             return r.get("html_url"), why
     return None, why
