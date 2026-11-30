@@ -66,7 +66,9 @@ rulebook (numbered from v0001), prompts and logs. Repositories never share a boo
 
 One GitHub review (event COMMENT: it neither approves nor blocks): a summary, and an inline comment per
 blocker/major finding, and per finding citing a team rule, on the line of the diff it is about (a rule's
-thread is where people answer it); a finding not on the diff goes in the summary, and the other minor/nit
+thread is where people answer it); a blocker/major not on a changed line is a comment on a file of the
+diff (its own, else one it names, else the most changed), linking to where it is, so it has a thread too;
+another finding not on the diff goes in the summary, and the other minor/nit
 findings are one folded list there (a long list of small comments buries the ones that matter). `@names`
 in findings are rendered as code, so a review never notifies anyone.
 

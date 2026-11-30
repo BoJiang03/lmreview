@@ -648,7 +648,7 @@ def post_payload(repo: str, n: int, payload: dict) -> tuple[dict | None, str]:
     """
     from .ghreview import FINDING_MARK, REF, render_refs
     titles = payload.get("refs") or {}
-    send = {k: v for k, v in payload.items() if k != "refs"}
+    send = {k: v for k, v in payload.items() if k not in ("refs", "file_comments")}
     send["body"] = render_refs(send["body"], titles)
     send["comments"] = [c | {"body": render_refs(c["body"], titles)} for c in send.get("comments", [])]
     p = subprocess.run(["gh", "api", "-X", "POST", f"repos/{repo}/pulls/{n}/reviews", "--input", "-"],
@@ -656,9 +656,22 @@ def post_payload(repo: str, n: int, payload: dict) -> tuple[dict | None, str]:
     if p.returncode:
         return None, (p.stderr or p.stdout).strip()[:300]
     review = json.loads(p.stdout)
+    # comments on a file: the review API takes line comments only; each names its review, for retract
+    lost = []
+    for c in payload.get("file_comments") or []:
+        body = render_refs(c["body"], titles) + f"\n{OF_REVIEW.format(review['id'])}"
+        q = subprocess.run(["gh", "api", "-X", "POST", f"repos/{repo}/pulls/{n}/comments", "--input", "-"],
+                           input=json.dumps({"commit_id": payload["commit_id"], "path": c["path"],
+                                             "subject_type": "file", "body": body}), capture_output=True, text=True)
+        if q.returncode:
+            lost.append(c["body"])
+    if lost:  # not lost to the reader: the summary carries them
+        payload = {**payload, "body": payload["body"] + "\n\n### Not on a changed line\n\n" + "\n\n".join(lost)}
+        subprocess.run(["gh", "api", "-X", "PUT", f"repos/{repo}/pulls/{n}/reviews/{review['id']}",
+                        "-f", f"body={render_refs(payload['body'], titles)}"], capture_output=True)
     texts = [payload["body"]] + [c["body"] for c in payload.get("comments", [])]
     if not any(REF.search(t) for t in texts):
-        return review, ""
+        return review, (f"{len(lost)} file comments put in the summary" if lost else "")
     q = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/pulls/{n}/reviews/{review['id']}/comments"],
                        capture_output=True, text=True)
     posted = json.loads(q.stdout) if q.returncode == 0 else []
@@ -682,6 +695,7 @@ def post_payload(repo: str, n: int, payload: dict) -> tuple[dict | None, str]:
 
 
 RETRACTED = "*This AI review was retracted.*"
+OF_REVIEW = "<!-- lmreview-of-review:{} -->"  # in a comment on a file (post_payload): the review it belongs to
 
 
 def retract(repo: str, n: int, review_id: int | None = None) -> str:
@@ -700,7 +714,8 @@ def retract(repo: str, n: int, review_id: int | None = None) -> str:
     comments = json.loads(api("--paginate", f"repos/{repo}/pulls/{n}/comments").stdout or "[]")
     out = []
     for r in reviews:
-        mine = [c for c in comments if c.get("pull_request_review_id") == r["id"] and AI_MARK in (c.get("body") or "")]
+        mine = [c for c in comments if AI_MARK in (c.get("body") or "") and (
+            c.get("pull_request_review_id") == r["id"] or OF_REVIEW.format(r["id"]) in c.get("body", ""))]
         bad = [c["id"] for c in mine if api("-X", "DELETE", f"repos/{repo}/pulls/comments/{c['id']}").returncode]
         api("-X", "PUT", f"repos/{repo}/pulls/{n}/reviews/{r['id']}", "-f", f"body={AI_MARK}\n{RETRACTED}")
         m = api("graphql", "-f", "query=mutation($id: ID!) { minimizeComment(input: {subjectId: $id, classifier: OUTDATED}) "

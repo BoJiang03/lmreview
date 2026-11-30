@@ -192,12 +192,17 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
     lines = commentable(diff) if inline else {}
     fs = sorted(fs, key=lambda f: SEVERITIES.index(f.severity))
     ids = {f.id for f in fs}
-    comments, rest, small = [], [], []
+    comments, rest, small, on_file = [], [], [], []
     for f in fs:
         p = f.primary()
         a = anchor(p, lines) if p and f.scope == "line" else None
+        home = None if a or f.severity not in INLINE else file_for(f, lines)
         if f.severity not in INLINE and not (f.rules or f.rule):  # minor/nit without a team rule: folded list
             small.append(f)
+        elif home:  # blocker/major off the diff's lines: a comment on a file of the diff, for its thread
+            on_file.append({"path": home, "subject_type": "file",
+                            "body": AI_MARK + "\n" + FINDING_MARK.format(f.id) + "\n"
+                            + finding_text(f, rules, repo, commit, "", None, ids, book_url)})
         elif a:
             comments.append(a | {"body": AI_MARK + "\n" + FINDING_MARK.format(f.id) + "\n"
                                  + finding_text(f, rules, repo, commit, "", p, ids, book_url)})
@@ -220,7 +225,8 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
         body.append("No new findings." if r.get("followup") else "No findings.")
     else:
         body.append(f"**{len(fs)} {'new ' if r.get('followup') else ''}findings**: {counts}."
-                    + (f" {len(comments)} are inline comments on the diff." if comments else ""))
+                    + (f" {len(comments)} are inline comments on the diff." if comments else "")
+                    + (f" {len(on_file)} not on a changed line are comments on a file of the diff." if on_file else ""))
         if rest:
             body += ["", "### Not tied to a line of the diff" if comments else "### Findings"]
             body += ["\n" + finding_text(f, rules, repo, commit, "", None, ids, book_url) for f in rest]
@@ -233,4 +239,19 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
                "general review (the reviewer's own judgement). "
              + f"Reviewer {r.get('reviewer', '')} · ${float(r.get('cost') or 0):.2f}</sub>"]
     return {"commit_id": commit, "event": "COMMENT", "body": "\n".join(body), "comments": comments,
-            "refs": {f.id: f.title for f in fs}}
+            "file_comments": on_file, "refs": {f.id: f.title for f in fs}}
+
+
+def file_for(f: Finding, lines: dict) -> str | None:
+    """The file of the diff a blocker/major that no changed line can carry is posted on (GitHub comments
+    only on a PR's files): its own file, else the first other place it names, else the file the PR changes
+    most. None when the diff is unknown (`lines` empty)."""
+    files: dict[str, int] = {}
+    for (path, _side), ls in lines.items():
+        files[path] = files.get(path, 0) + len(ls)
+    if not files:
+        return None
+    for l in [f.primary()] + [x for x in f.locations if x is not f.primary()]:
+        if l and l.path in files:
+            return l.path
+    return max(files, key=files.get)

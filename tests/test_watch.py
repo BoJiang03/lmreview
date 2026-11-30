@@ -247,15 +247,19 @@ def test_ghreview() -> None:
     out = ghreview.build(r, fs, DIFF, {"x1": {"when": "W"}}, "o/r")
     assert [c["line"] for c in out["comments"]] == [12] and out["event"] == "COMMENT" and out["commit_id"] == "c" * 40
     assert all(x.startswith(AI_MARK) for x in [out["body"]] + [c["body"] for c in out["comments"]])
-    assert "outside" in out["body"] and "whole pr" in out["body"] and "**[major] in diff" not in out["body"]
+    assert "outside" not in out["body"] and "whole pr" in out["body"] and "**[major] in diff" not in out["body"]
+    fc = out["file_comments"]  # a major off the diff's lines: a comment on its file, which the diff has
+    assert [c["path"] for c in fc] == ["a.py"] and "outside" in fc[0]["body"] and "**Where:**" in fc[0]["body"]
+    assert "1 not on a changed line are comments on a file" in out["body"]
+    assert "<sub>team rule `x1`</sub>" in fc[0]["body"]
     small = out["body"][out["body"].index("2 minor/nit findings</summary>"):]  # minor/nit: folded, never inline
     assert "small in diff" in small and "whole pr" in small
-    assert "<sub>team rule `x1`</sub>" in out["body"] and "`x1` applies when: W" in out["body"] and "o/r v0001" in out["body"]
+    assert "`x1` applies when: W" in fc[0]["body"] and "o/r v0001" in out["body"]
     assert "<sub>general review</sub>" in out["comments"][0]["body"] and "found by" not in out["body"]
     assert "blob/" + "c" * 40 + "/b.py#L3" in out["comments"][0]["body"]
     c0 = out["comments"][0]["body"]
     assert c0.index("<details><summary>Other places</summary>") < c0.index("b.py#L3") and c0.rstrip().endswith("</details>")
-    assert "**Where:**" in out["body"] and "<summary>Team rule</summary>" in out["body"]
+    assert "<summary>Team rule</summary>" in fc[0]["body"]
     assert ghreview.build(r, fs, DIFF, {}, "o/r", inline=False)["comments"] == []
     old = ghreview.build(r | {"rules_label": "o/r v0001 (seeded from a/b v0036)"}, fs, DIFF, {}, "o/r")
     assert "**o/r v0001**" in old["body"] and "seeded" not in old["body"]
@@ -281,6 +285,54 @@ def test_post_review_falls_back() -> None:
         watch.subprocess.run = real
     assert sent == ["inline", "flat"]
 
+
+def test_file_comments_posted_and_retracted() -> None:
+    """A comment on a file goes after the review, names it, and is deleted when the review is retracted;
+    one GitHub refuses is put in the summary."""
+    calls = []
+
+    def fake_run(cmd: list, **kw: object) -> subprocess.CompletedProcess:
+        calls.append((cmd, kw.get("input")))
+        path = next(a for a in cmd if a.startswith("repos/"))
+        if path.endswith("/reviews") and "POST" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, '{"id": 9, "html_url": "R"}', "")
+        if path.endswith("/comments") and "POST" in cmd:
+            return subprocess.CompletedProcess(cmd, 1 if "b.py" in kw["input"] else 0, "{}", "no")
+        return subprocess.CompletedProcess(cmd, 0, "{}", "")
+    payload = {"commit_id": "c" * 40, "event": "COMMENT", "body": "S", "comments": [], "refs": {},
+               "file_comments": [{"path": "a.py", "subject_type": "file", "body": "FA"},
+                                 {"path": "b.py", "subject_type": "file", "body": "FB"}]}
+    real, watch.subprocess.run = watch.subprocess.run, fake_run
+    try:
+        review, why = watch.post_payload("o/r", 1, payload)
+    finally:
+        watch.subprocess.run = real
+    sent = json.loads(calls[0][1])
+    assert "file_comments" not in sent and review["id"] == 9 and why == "1 file comments put in the summary"
+    fa = json.loads(calls[1][1])
+    assert fa["subject_type"] == "file" and fa["path"] == "a.py" and watch.OF_REVIEW.format(9) in fa["body"]
+    assert [c for c, _ in calls if "PUT" in c] and "FB" in [c for c, _ in calls if "PUT" in c][0][-1]
+
+    from lmreview.history import AI_MARK
+    deleted = []
+
+    def gh(cmd: list, **kw: object) -> subprocess.CompletedProcess:
+        if "DELETE" in cmd:
+            deleted.append(cmd[-1])
+        elif cmd[-1].endswith("/reviews"):
+            return subprocess.CompletedProcess(cmd, 0, json.dumps([{"id": 9, "node_id": "N", "body": AI_MARK}]), "")
+        elif cmd[-1].endswith("/comments"):
+            return subprocess.CompletedProcess(cmd, 0, json.dumps([
+                {"id": 1, "pull_request_review_id": 9, "body": AI_MARK + " inline"},
+                {"id": 2, "pull_request_review_id": 77, "body": AI_MARK + " FA " + watch.OF_REVIEW.format(9)},
+                {"id": 3, "pull_request_review_id": 78, "body": AI_MARK + " other " + watch.OF_REVIEW.format(8)}]), "")
+        return subprocess.CompletedProcess(cmd, 0, "{}", "")
+    real, watch.subprocess.run = watch.subprocess.run, gh
+    try:
+        watch.retract("o/r", 1, 9)
+    finally:
+        watch.subprocess.run = real
+    assert sorted(deleted) == ["repos/o/r/pulls/comments/1", "repos/o/r/pulls/comments/2"]
 
 def test_refs_link_to_comments() -> None:
     """'root cause of f1' in a finding becomes the title of finding f1 of the same run, linked to its comment."""
