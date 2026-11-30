@@ -64,12 +64,13 @@ rulebook (numbered from v0001), prompts and logs. Repositories never share a boo
 
 ### What a posted review looks like
 
-One GitHub review (event COMMENT: it neither approves nor blocks): a summary, and an inline comment per
-blocker/major finding, and per finding citing a team rule, on the line of the diff it is about (a rule's
-thread is where people answer it); a blocker/major not on a changed line is a comment on a file of the
-diff (its own, else one it names, else the most changed), linking to where it is, so it has a thread too;
-another finding not on the diff goes in the summary, and the other minor/nit
-findings are one folded list there (a long list of small comments buries the ones that matter). `@names`
+One GitHub review (event COMMENT: it neither approves nor blocks): a summary, and a thread for every
+blocker/major finding and every finding citing a team rule (where people answer it, and where the next
+review reads their replies): a comment on its line of the diff when its place is there, else a comment on
+a file of the diff (its own, else one it names, else the most changed) linking to where it is. The other
+minor/nit findings are one folded list in a comment of their own on the most changed file (a long list of
+small comments buries the ones that matter), so it has a thread too; the summary keeps only the counts,
+the follow-up progress and any warning. `@names`
 in findings are rendered as code, so a review never notifies anyone.
 
 Prompt injection by the PR's author (`lmreview/poison.py`): the reviewer has no shell, web or project

@@ -247,13 +247,15 @@ def test_ghreview() -> None:
     out = ghreview.build(r, fs, DIFF, {"x1": {"when": "W"}}, "o/r")
     assert [c["line"] for c in out["comments"]] == [12] and out["event"] == "COMMENT" and out["commit_id"] == "c" * 40
     assert all(x.startswith(AI_MARK) for x in [out["body"]] + [c["body"] for c in out["comments"]])
-    assert "outside" not in out["body"] and "whole pr" in out["body"] and "**[major] in diff" not in out["body"]
+    assert "outside" not in out["body"] and "whole pr" not in out["body"] and "**[major] in diff" not in out["body"]
     fc = out["file_comments"]  # a major off the diff's lines: a comment on its file, which the diff has
-    assert [c["path"] for c in fc] == ["a.py"] and "outside" in fc[0]["body"] and "**Where:**" in fc[0]["body"]
+    assert [c["path"] for c in fc] == ["a.py", "a.py"] and "outside" in fc[0]["body"] and "**Where:**" in fc[0]["body"]
     assert "1 not on a changed line are comments on a file" in out["body"]
     assert "<sub>team rule `x1`</sub>" in fc[0]["body"]
-    small = out["body"][out["body"].index("2 minor/nit findings</summary>"):]  # minor/nit: folded, never inline
-    assert "small in diff" in small and "whole pr" in small
+    small = fc[1]["body"]  # the other minor/nit: one folded comment with its own thread, never inline
+    assert "2 minor/nit findings</summary>" in small and "small in diff" in small and "whole pr" in small
+    assert "<!-- lmreview: finding 1.f3 -->" in small and "<!-- lmreview: finding 1.f2 -->" in small
+    assert "2 minor/nit findings are one folded comment" in out["body"]
     assert "`x1` applies when: W" in fc[0]["body"] and "o/r v0001" in out["body"]
     assert "<sub>general review</sub>" in out["comments"][0]["body"] and "found by" not in out["body"]
     assert "blob/" + "c" * 40 + "/b.py#L3" in out["comments"][0]["body"]
@@ -285,6 +287,23 @@ def test_post_review_falls_back() -> None:
         watch.subprocess.run = real
     assert sent == ["inline", "flat"]
 
+
+def test_every_shown_finding_has_a_thread() -> None:
+    """A PR-scope finding with a place on the diff is a line comment; one without a place is a comment on
+    the most changed file; with no diff known (inline off) both are in the summary."""
+    from lmreview import ghreview
+    from lmreview.schema import parse_findings
+    fs = parse_findings([
+        {"id": "f1", "severity": "minor", "scope": "pr", "title": "docs", "body": "b", "rule": "x1",
+         "locations": [{"path": "a.py", "start": 13}]},
+        {"id": "f2", "severity": "major", "scope": "pr", "title": "split it", "body": "b", "locations": []}])
+    r = {"commit": "c" * 40, "reviewer": "x", "cost": 0}
+    out = ghreview.build(r, fs, DIFF, {}, "o/r")
+    assert [(c["path"], c["line"]) for c in out["comments"]] == [("a.py", 13)]
+    assert [c["path"] for c in out["file_comments"]] == ["a.py"] and "split it" in out["file_comments"][0]["body"]
+    assert "split it" not in out["body"] and "docs" not in out["body"]
+    flat = ghreview.build(r, fs, DIFF, {}, "o/r", inline=False)
+    assert flat["comments"] == flat["file_comments"] == [] and "split it" in flat["body"] and "docs" in flat["body"]
 
 def test_file_comments_posted_and_retracted() -> None:
     """A comment on a file goes after the review, names it, and is deleted when the review is retracted;
@@ -347,14 +366,17 @@ def test_refs_link_to_comments() -> None:
     p = ghreview.build({"commit": "c" * 40, "reviewer": "x", "cost": 0}, fs, DIFF, {}, "o/r")
     second = p["comments"][1]["body"]
     assert "the root cause of [[ref:1.f1]]; not `f1` in code, nor r1 or f9" in second and "see [[ref:1.f1]]" in second
-    assert "like f1" in p["body"]  # the rule check's own run has no f1
+    assert "like f1" in p["file_comments"][0]["body"]  # the rule check's own run has no f1
     calls = []
 
     def fake_run(cmd, **kw):
         calls.append(cmd)
-        if "POST" in cmd:
+        if "POST" in cmd and "repos/o/r/pulls/1/reviews" in cmd:
             assert "[[ref:" not in kw["input"] and "*First (one)*" in kw["input"] and '"refs"' not in kw["input"]
             return subprocess.CompletedProcess(cmd, 0, '{"id": 9, "html_url": "R"}', "")
+        if "POST" in cmd:  # the folded list's own comment
+            assert "[[ref:" not in kw["input"] and "like f1" in kw["input"]
+            return subprocess.CompletedProcess(cmd, 0, "{}", "")
         if "GET" in cmd or "--paginate" in cmd:
             cs = [{"id": 100 + i, "html_url": f"C{i}", "body": c["body"]} for i, c in enumerate(p["comments"])]
             return subprocess.CompletedProcess(cmd, 0, json.dumps(cs), "")

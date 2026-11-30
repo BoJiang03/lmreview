@@ -77,14 +77,16 @@ def ai_threads(repo: str, pr: int) -> dict[str, dict]:
         d = github.gh_graphql(THREADS_Q, o=owner, n=name, pr=pr, after=after)["repository"]["pullRequest"]["reviewThreads"]
         for t in d["nodes"]:
             cs = t["comments"]["nodes"]
-            m = _MARK.search(cs[0].get("body") or "") if cs else None
-            if not m or AI_MARK not in cs[0]["body"]:
+            ids = _MARK.findall(cs[0].get("body") or "") if cs else []
+            if not ids or AI_MARK not in cs[0]["body"]:
                 continue
             c = ((cs[0].get("originalCommit") or {}).get("oid") or "")[:8]
-            out[f"{c}:{m.group(1)}"] = {
-                "thread": t["id"], "resolved": t["isResolved"],
-                "replies": [{"who": (x.get("author") or {}).get("login") or "?", "at": x["createdAt"], "body": x["body"]}
-                            for x in cs[1:] if AI_MARK not in (x.get("body") or "")]}
+            # one finding per thread, or the folded minor/nit list: every finding in it shares the thread
+            for i in ids:
+                out[f"{c}:{i}"] = {
+                    "thread": t["id"], "resolved": t["isResolved"], "shared": len(ids) > 1,
+                    "replies": [{"who": (x.get("author") or {}).get("login") or "?", "at": x["createdAt"],
+                                 "body": x["body"]} for x in cs[1:] if AI_MARK not in (x.get("body") or "")]}
         if not d["pageInfo"]["hasNextPage"]:
             return out
         after = d["pageInfo"]["endCursor"]
@@ -202,16 +204,16 @@ def follow_up(wt: pathlib.Path, raw: dict, r: dict, prior: dict, repo_path: path
     for t in tracked:
         th = threads.get(t["key"])
         if th:
-            t["thread"], t["resolved"] = th["thread"], th["resolved"]
+            t["thread"], t["resolved"], t["shared"] = th["thread"], th["resolved"], th.get("shared", False)
     counts = {s: sum(t["status"] == s for t in tracked) for s in STATUSES}
     follow = {"since": old, "earlier": sorted({t["commit"] for t in tracked}), "counts": counts,
               "repeats": len(repeated), "cost": cost,
               "errors": errors,
               "items": [{k: t.get(k) for k in ("key", "commit", "status", "prev", "note", "thread", "resolved",
-                                                "seen_again")} | {"title": t["finding"].get("title"),
+                                                "shared", "seen_again")} | {"title": t["finding"].get("title"),
                                                                   "severity": t["finding"].get("severity")}
                         for t in tracked]}
-    carry = [{k: v for k, v in t.items() if k not in ("prev", "thread", "resolved", "checked")} for t in tracked]
+    carry = [{k: v for k, v in t.items() if k not in ("prev", "thread", "resolved", "shared", "checked")} for t in tracked]
     carry += [{"key": f"{commit[:8]}:{f.get('id') or k}", "finding": f, "commit": commit, "status": "open", "note": "",
                "rev": rev} for k, f in enumerate(fresh, 1)]
     return {**r, "findings": fresh, "tracked": carry, "followup": follow,
@@ -258,8 +260,8 @@ def thread_updates(r: dict) -> list[dict]:
     from .ghreview import no_mentions
     fu, out = r.get("followup") or {}, []
     for it in fu.get("items") or []:
-        if not it.get("thread") or it["status"] == it.get("prev") or it["status"] == "open":
-            continue
+        if not it.get("thread") or it.get("shared") or it["status"] == it.get("prev") or it["status"] == "open":
+            continue  # a shared thread (the folded list) gets no per-finding reply: the summary says it
         c8 = r["commit"][:8]
         text = {"fixed": f"Fixed in `{c8}`", "withdrawn": "Withdrawn: the finding was wrong",
                 "disputed": f"Still holds at `{c8}`; left to the maintainers"}[it["status"]]

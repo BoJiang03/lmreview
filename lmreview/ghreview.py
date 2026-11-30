@@ -157,8 +157,8 @@ def finding_text(f: Finding, rules: dict[str, dict], repo: str, commit: str, hea
     return "\n".join(out)
 
 
-INLINE = ("blocker", "major")  # posted as inline comments, as is every finding citing a team rule (its thread
-# is where people answer the rule); the other minor/nit are one folded list in the summary
+INLINE = ("blocker", "major")  # each a thread (a line or file comment), as is every finding citing a team rule
+# (its thread is where people answer the rule); the other minor/nit are one folded list in the summary
 CODE = re.compile(r"(```[\s\S]*?(?:```|$)|`[^`\n]*`)")  # fenced blocks and code spans (captured: kept by split)
 MENTION = re.compile(r"(?<![\w`/.-])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\b")
 
@@ -195,11 +195,13 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
     comments, rest, small, on_file = [], [], [], []
     for f in fs:
         p = f.primary()
-        a = anchor(p, lines) if p and f.scope == "line" else None
-        home = None if a or f.severity not in INLINE else file_for(f, lines)
+        # every finding shown gets a thread: on its line of the diff (whatever its scope, when its place is
+        # there), else as a comment on a file of the diff; only with no diff known does it go in the summary
+        a = anchor(p, lines) if p and p.start else None
+        home = None if a else file_for(f, lines)
         if f.severity not in INLINE and not (f.rules or f.rule):  # minor/nit without a team rule: folded list
             small.append(f)
-        elif home:  # blocker/major off the diff's lines: a comment on a file of the diff, for its thread
+        elif home:  # off the diff's lines: a comment on a file of the diff
             on_file.append({"path": home, "subject_type": "file",
                             "body": AI_MARK + "\n" + FINDING_MARK.format(f.id) + "\n"
                             + finding_text(f, rules, repo, commit, "", None, ids, book_url)})
@@ -230,10 +232,16 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
         if rest:
             body += ["", "### Not tied to a line of the diff" if comments else "### Findings"]
             body += ["\n" + finding_text(f, rules, repo, commit, "", None, ids, book_url) for f in rest]
-        if small:
-            body += ["", f"<details><summary>{len(small)} minor/nit findings</summary>", ""]
-            body += ["\n" + finding_text(f, rules, repo, commit, "", None, ids, book_url) for f in small]
-            body += ["", "</details>"]
+        if small:  # one folded list: its own thread (a comment on the most changed file) when the diff is known
+            listed = [f"<details><summary>{len(small)} minor/nit findings</summary>", ""] \
+                + ["\n" + finding_text(f, rules, repo, commit, "", None, ids, book_url) for f in small] + ["", "</details>"]
+            top = most_changed(lines)
+            if top:
+                on_file.append({"path": top, "subject_type": "file", "body": "\n".join(
+                    [AI_MARK] + [FINDING_MARK.format(f.id) for f in small] + listed)})
+                body.append(f"\n{len(small)} minor/nit findings are one folded comment, to answer in its thread.")
+            else:
+                body += [""] + listed
     body += ["", "<sub>An AI review: it can be wrong, so reply on a comment that is, or resolve it. "
              + "Each finding says what it rests on: a team rule (learned from this team's past reviews) or "
                "general review (the reviewer's own judgement). "
@@ -243,15 +251,27 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
 
 
 def file_for(f: Finding, lines: dict) -> str | None:
-    """The file of the diff a blocker/major that no changed line can carry is posted on (GitHub comments
+    """The file of the diff a finding that no changed line can carry is posted on (GitHub comments
     only on a PR's files): its own file, else the first other place it names, else the file the PR changes
     most. None when the diff is unknown (`lines` empty)."""
-    files: dict[str, int] = {}
-    for (path, _side), ls in lines.items():
-        files[path] = files.get(path, 0) + len(ls)
+    files = changed_files(lines)
     if not files:
         return None
     for l in [f.primary()] + [x for x in f.locations if x is not f.primary()]:
         if l and l.path in files:
             return l.path
     return max(files, key=files.get)
+
+
+def changed_files(lines: dict) -> dict[str, int]:
+    """The diff's files (commentable's keys) with how many of their lines can take a comment."""
+    files: dict[str, int] = {}
+    for (path, _side), ls in lines.items():
+        files[path] = files.get(path, 0) + len(ls)
+    return files
+
+
+def most_changed(lines: dict) -> str | None:
+    """The file the diff changes most; None when the diff is unknown."""
+    files = changed_files(lines)
+    return max(files, key=files.get) if files else None

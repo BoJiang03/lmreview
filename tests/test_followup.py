@@ -255,6 +255,28 @@ def test_drop_repeats_keeps_the_higher_severity() -> None:
             rv.llm.run = old
         assert [f["severity"] for f in m] == want, (a, m)
 
+def test_shared_thread_of_the_folded_list() -> None:
+    """Every finding of the folded list maps to its one thread (replies seen by tracking), and a status
+    change there gets no per-finding reply."""
+    from lmreview.history import AI_MARK
+    body = AI_MARK + "\n<!-- lmreview: finding f2 -->\n<!-- lmreview: finding f3 -->\nlist"
+    page = {"repository": {"pullRequest": {"reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": [
+        {"id": "T", "isResolved": False, "comments": {"nodes": [
+            {"body": body, "originalCommit": {"oid": "a" * 40}},
+            {"body": "f2 is fine as is", "author": {"login": "alice"}, "createdAt": "t"}]}}]}}}}
+    old = fu.github.gh_graphql
+    fu.github.gh_graphql = lambda *a, **k: page
+    try:
+        th = fu.ai_threads("o/r", 7)
+    finally:
+        fu.github.gh_graphql = old
+    assert set(th) == {"aaaaaaaa:f2", "aaaaaaaa:f3"} and th["aaaaaaaa:f2"]["shared"]
+    assert th["aaaaaaaa:f3"]["replies"][0]["body"] == "f2 is fine as is"
+    r = {"commit": "b" * 40, "followup": {"items": [
+        {"key": "aaaaaaaa:f2", "status": "withdrawn", "prev": "open", "thread": "T", "shared": True, "note": "n"},
+        {"key": "aaaaaaaa:f1", "status": "fixed", "prev": "open", "thread": "U", "note": ""}]}}
+    assert [u["thread"] for u in fu.thread_updates(r)] == ["U"]
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):

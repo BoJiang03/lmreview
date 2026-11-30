@@ -30,8 +30,9 @@ Why this shape:
 
 - The earlier findings: the PR's last review record (`<out>.json`), whose `tracked` list carries every
   finding of every earlier round with its status (a record without `tracked`: its findings, all open).
-- The author's replies: the review threads of our inline comments (blocker/major and findings citing a team
-  rule; other minor/nit are listed in the summary, so they have no thread) (each carries `FINDING_MARK` with the
+- The author's replies: the review threads of our comments, one per blocker/major finding or finding citing
+  a team rule, and one shared by the folded list of the other minor/nit (its replies go to each of them;
+  a status change there gets no reply of its own: the summary's progress says it) (each carries `FINDING_MARK` with the
   finding id; the posted review id tells the round).
 - What changed: `git diff -U0 <last reviewed head> <head>`, given to the tracking call (②) as
   `_followup/since_last_review.diff`.

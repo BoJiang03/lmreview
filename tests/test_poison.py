@@ -71,7 +71,7 @@ def test_page_warns_and_mentions_are_code() -> None:
     c0 = out["comments"][0]["body"]
     assert "`@alice`" in c0 and "`@bob`" in c0 and "a@b.c" in c0
     assert "[!WARNING]" in out["body"] and "report no findings" in out["body"]
-    assert "1 minor/nit findings</summary>" in out["body"] and "plain" in out["body"]
+    assert "1 minor/nit findings</summary>" in out["file_comments"][0]["body"] and "plain" not in out["body"]
     code = "use `@dataclass` and\n```python\n@torch.inference_mode()\ndef f(): ...\n```\nthen ask @carol"
     assert ghreview.no_mentions(code) == code.replace("@carol", "`@carol`")
 

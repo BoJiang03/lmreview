@@ -112,8 +112,9 @@ lmreview watch start                          # every 10 minutes, in the backgro
   REVIEW.json` runs a follow-up by hand. See docs/followup-review.md.
 - **Deep review.** A PR labeled `lmreview-deep` gets a deep review (`--deep-label`, `--deep N`, default 5;
   `--deep-label ''` turns it off). A head already reviewed normally is reviewed again once the label is added.
-- **Posting.** A GitHub review per PR head: a summary and an inline comment per blocker/major finding or
-  finding citing a team rule (other minor/nit: one folded list in the summary), each saying whether it
+- **Posting.** A GitHub review per PR head: a summary, and a thread per blocker/major finding or finding
+  citing a team rule (a comment on its line of the diff, else on a file of the diff), plus one thread for the
+  folded list of the other minor/nit, each saying whether it
   rests on a team rule or is general review. `watch retract OWNER/NAME PR` takes one back (GitHub cannot delete
   a submitted review); `watch repost` posts a saved one again in the current format.
 
