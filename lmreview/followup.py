@@ -15,7 +15,7 @@ import subprocess
 
 from . import github, llm
 from .history import AI_MARK
-from .workspace import TOOLS
+from .workspace import TOOLS, git_lock
 
 STATUSES = ("open", "fixed", "disputed", "withdrawn")
 CLOSED = ("fixed", "withdrawn")  # not checked again
@@ -99,7 +99,8 @@ def since_diff(repo: pathlib.Path, old: str, new: str) -> str | None:
     """`git diff old new` (fetching `old` if the clone lacks it); None when it cannot be had."""
     try:
         if subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{old}^{{commit}}"]).returncode:
-            _git(repo, "fetch", "-q", "origin", old)
+            with git_lock(repo):
+                _git(repo, "fetch", "-q", "origin", old)
         return _git(repo, "diff", "-U0", "-M", "--no-color", old, new)
     except subprocess.CalledProcessError:
         return None
@@ -217,7 +218,10 @@ def follow_up(wt: pathlib.Path, raw: dict, r: dict, prior: dict, repo_path: path
                     t.update(got[t["key"]], checked=commit)
         except Exception as e:  # noqa: BLE001  a failed call leaves the statuses as they were
             errors.append(f"track: {e}")
-    new = list(r["findings"])
+    # the same head reviewed again (a confirmation, a deep review): its finding ids restart (f1, rc.f1, ...), so
+    # they are prefixed "r<n>." to keep keys and FINDING_MARKs (hence threads) apart from the earlier review's
+    rev = max([int(t.get("rev") or 1) for t in tracked if t["commit"] == commit] or [0]) + 1
+    new = [{**f, "id": f"r{rev}.{f.get('id') or k}"} if rev > 1 else f for k, f in enumerate(r["findings"], 1)]
     live = [t for t in tracked if t["status"] != "fixed"]  # a fixed one raised again is a new problem
     repeated: set[str] = set()
     if live and new:
@@ -250,8 +254,8 @@ def follow_up(wt: pathlib.Path, raw: dict, r: dict, prior: dict, repo_path: path
                                                                   "severity": t["finding"].get("severity")}
                         for t in tracked]}
     carry = [{k: v for k, v in t.items() if k not in ("prev", "thread", "resolved", "checked")} for t in tracked]
-    carry += [{"key": f"{commit[:8]}:{f.get('id') or k}", "finding": f, "commit": commit, "status": "open", "note": ""}
-              for k, f in enumerate(shown + folded, 1)]
+    carry += [{"key": f"{commit[:8]}:{f.get('id') or k}", "finding": f, "commit": commit, "status": "open", "note": "",
+               "rev": rev} for k, f in enumerate(shown + folded, 1)]
     return {**r, "findings": shown, "folded": folded, "tracked": carry, "followup": follow,
             "cost": float(r.get("cost") or 0) + cost, "usage": llm.add_usage(r.get("usage"), *usage)}
 

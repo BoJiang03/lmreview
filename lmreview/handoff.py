@@ -56,6 +56,12 @@ def decide(r: dict, prev: dict, confirm: bool, max_rounds: int) -> dict:
     return {"rounds": rounds, "clean": clean, "decision": d}
 
 
+def _post(path: str, body: dict) -> subprocess.CompletedProcess:
+    """POST `body` as JSON through `gh api` (an array field included, which -f cannot send on every gh)."""
+    return subprocess.run(["gh", "api", "-X", "POST", path, "--input", "-"], input=json.dumps(body),
+                          capture_output=True, text=True)
+
+
 def post(repo: str, n: int, decision: str) -> str:
     """The handoff on GitHub: the PR's label (LABELS). Returns what was done."""
     p = _post(f"repos/{repo}/issues/{n}/labels", {"labels": [LABELS[decision]]})

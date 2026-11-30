@@ -49,7 +49,7 @@ from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Iterator
 
 from .config import _CACHE
-from . import github
+from . import github, handoff
 from .github import gh_graphql
 from .settings import get
 
@@ -459,9 +459,14 @@ def prior_record(home: pathlib.Path, w: dict, n: int, c: str) -> pathlib.Path | 
     return p if p and p.exists() else None
 
 
-def patch_id(home: pathlib.Path, repo: str, n: int) -> str | None:
+def patch_id(home: pathlib.Path, repo: str, n: int, head: str | None = None) -> str | None:
     """`git patch-id --stable` of PR `n`'s diff as GitHub computes it now (merge base to head): equal for two
-    heads when a push only rebased the PR. None when it cannot be had."""
+    heads when a push only rebased the PR. None when it cannot be had, or when the PR's head is no longer
+    `head` (a push since the listing: its diff is not that head's)."""
+    if head:
+        h = subprocess.run(["gh", "api", f"repos/{repo}/pulls/{n}", "-q", ".head.sha"], capture_output=True, text=True)
+        if h.returncode or h.stdout.strip() != head:
+            return None
     d = subprocess.run(["gh", "api", f"repos/{repo}/pulls/{n}", "-H", "Accept: application/vnd.github.diff"],
                        capture_output=True, text=True)
     if d.returncode or not d.stdout.strip():
@@ -478,7 +483,7 @@ def review_one(home: pathlib.Path, w: dict, pr: dict, post: bool, skip_rebase: b
     reviewed one's (a rebase) is recorded as reviewed without a review."""
     n, c = pr["number"], pr["headRefOid"]
     prev = w["reviewed"].get(str(n)) or {}
-    patch = patch_id(home, w["repo"], n)
+    patch = patch_id(home, w["repo"], n, c)
     if skip_rebase and prev.get("ok") and prev.get("commit") != c and patch and patch == prev.get("patch"):
         with _W:
             w["reviewed"][str(n)] = {**prev, "commit": c, "at": _iso(_now()), "rebased_from": prev["commit"]}
@@ -503,7 +508,6 @@ def _record(home: pathlib.Path, w: dict, pr: dict, post: bool, out: pathlib.Path
             deep: int, patch: str | None = None) -> str:
     """review_one's second half: record a finished review in `w` (saved), post it if `post`, hand the PR
     over when it is done."""
-    from . import handoff
     n, c = pr["number"], pr["headRefOid"]
     s = w["settings"]
     prev = w["reviewed"].get(str(n)) or {}
@@ -518,8 +522,12 @@ def _record(home: pathlib.Path, w: dict, pr: dict, post: bool, out: pathlib.Path
             pc = prev.get("last_ok") or prev["commit"]
             dp = prev.get("last_ok_deep") if prev.get("last_ok") else prev.get("deep")
             last = str(home / "reviews" / (f"{n}-{pc[:8]}" + ("-deep" if (dp or 0) > 1 else "")))
-        w["reviewed"][str(n)] = {**rec, **({"last_ok_file": last} if last else {}), "fails": fails + 1,
-                                 "error": log.strip().splitlines()[-1:] or [""]}
+        last_c = prev.get("commit") if prev.get("ok") else prev.get("last_ok_commit")
+        rec.pop("deep", None)  # "deep" marks a deep review done; a failed one is tried again
+        w["reviewed"][str(n)] = {**rec, **({"last_ok_file": last} if last else {}),
+                                 **({"last_ok_commit": last_c} if last_c else {}),
+                                 **({"pending": prev["pending"]} if prev.get("pending") else {}),
+                                 "fails": fails + 1, "error": log.strip().splitlines()[-1:] or [""]}
         save(home, w)
         return f"#{n} {c[:8]}: review FAILED ({fails + 1}/{MAX_FAILS}), see {home / 'logs'}"
     r = json.loads(out.with_suffix(".json").read_text())
@@ -530,7 +538,8 @@ def _record(home: pathlib.Path, w: dict, pr: dict, post: bool, out: pathlib.Path
     rec["findings"] = len(r.get("findings") or [])
     if r.get("followup"):
         rec["followup"] = r["followup"]["counts"]
-    same = bool(prev.get("ok")) and prev.get("commit") == c  # the same head reviewed again: not a round
+    # the same head reviewed again (also after a failed try of it): not a round
+    same = (prev.get("commit") if prev.get("ok") else prev.get("last_ok_commit")) == c
     if prev.get("ok") and "rounds" not in prev:  # a record from before 2026-11-30: its review was round 1
         prev = {**prev, "rounds": 1}
     st = handoff.decide(r, prev, same, int(s.get("max_rounds") or 0))
@@ -555,8 +564,9 @@ def _record(home: pathlib.Path, w: dict, pr: dict, post: bool, out: pathlib.Path
         ho = {"decision": st["decision"], "at": rec["at"], "commit": c, "rounds": st["rounds"]}
         if post:
             ho["done"] = handoff.post(w["repo"], n, st["decision"])
+            ho["labeled"] = "FAILED" not in ho["done"]
         else:
-            ho["done"] = "not posted (post is off)"
+            ho.update(done="not labeled (post is off)", labeled=False)
         rec["handoff"] = ho
         line += f"; handed to people ({st['decision']}): {ho['done']}"
     elif st["decision"] == "confirm" and not rec.get("handoff"):
@@ -575,7 +585,15 @@ def review_many(home: pathlib.Path, w: dict, prs: list[dict], post: bool, dry_ru
     if not prs:
         return []
     with ThreadPoolExecutor(len(prs)) as ex:
-        return list(ex.map(lambda p: review_one(home, w, p, post, skip_rebase), prs))
+        return list(ex.map(lambda p: _guarded(home, w, p, post, skip_rebase), prs))
+
+
+def _guarded(home: pathlib.Path, w: dict, pr: dict, post: bool, skip_rebase: bool) -> str:
+    """review_one; an exception becomes its line instead of failing the cycle's other reviews."""
+    try:
+        return review_one(home, w, pr, post, skip_rebase)
+    except Exception as e:  # noqa: BLE001
+        return f"#{pr['number']} {pr['headRefOid'][:8]}: FAILED: {type(e).__name__}: {e}"
 
 
 def review_now(repo: str, oldest: int | None = None, newest: int | None = None, created_from: str | None = None,
@@ -698,7 +716,8 @@ def repost(repo: str, n: int) -> str:
     rec = w["reviewed"].get(str(n)) or {}
     if not rec.get("ok"):
         raise RuntimeError(f"#{n} has no saved review")
-    out = home / "reviews" / (f"{n}-{rec['commit'][:8]}" + ("-deep" if (rec.get("deep") or 0) > 1 else ""))
+    out = pathlib.Path(rec["file"]) if rec.get("file") else \
+        home / "reviews" / (f"{n}-{rec['commit'][:8]}" + ("-deep" if (rec.get("deep") or 0) > 1 else ""))
     published = publish_book(home, w)
     code = ("import json, pathlib, sys; from lmreview.reviewer import github_review; o = sys.argv[1]; "
             "r = json.load(open(o + '.json')); "
@@ -791,6 +810,8 @@ def cycle(home: pathlib.Path, dry_run: bool = False, now: dt.datetime | None = N
                          f"{len(todo)} with an unreviewed head" + _range_note(s)
                          + (f", reviewing {min(len(todo), s['max_reviews'])} now" if todo else ""))
             lines += ["  " + x for x in review_many(home, w, todo[:s["max_reviews"]], s["post"], dry_run)]
+            if s["post"] and not dry_run:
+                lines += ["  " + x for x in relabel(w)]
         if s["learn"]:
             code, out = lmreview(home, repo, ["sync"], "sync")
             if code:
@@ -811,6 +832,18 @@ def cycle(home: pathlib.Path, dry_run: bool = False, now: dt.datetime | None = N
             w["last_cycle"] = _iso(_now())
             save(home, w)
     return f"[{_iso(_now())}] {repo}" + (" (dry run)" if dry_run else "") + "\n" + "\n".join(lines)
+
+
+def relabel(w: dict) -> list[str]:
+    """Label the PRs handed to people whose label is missing (it failed, or post was off then)."""
+    out = []
+    for n, r in w["reviewed"].items():
+        ho = r.get("handoff")
+        if ho and ho.get("labeled") is False:
+            ho["done"] = handoff.post(w["repo"], int(n), ho["decision"])
+            ho["labeled"] = "FAILED" not in ho["done"]
+            out.append(f"#{n}: handoff {ho['decision']}: {ho['done']}")
+    return out
 
 
 def run(repos: list[str] | None = None, once: bool = False, interval: int = 600, dry_run: bool = False) -> None:

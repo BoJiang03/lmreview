@@ -190,7 +190,7 @@ def test_watch_rounds_confirm_and_handoff() -> None:
             out.with_suffix(".json").write_text(json.dumps({"commit": pr["headRefOid"], "cost": 0.1, "findings": []}))
             return 0, ""
         old = (watch.lmreview, watch.save, watch.patch_id)
-        watch.lmreview, watch.save, watch.patch_id = fake, (lambda h, x: None), (lambda h, r, n: "P1")
+        watch.lmreview, watch.save, watch.patch_id = fake, (lambda h, x: None), (lambda h, r, n, c=None: "P1")
         try:
             assert "confirm" in watch.review_one(home, w, pr, post=False)
             assert w["reviewed"]["7"]["pending"] == "confirm" and watch.to_review(w, [pr]) == [pr]
@@ -204,6 +204,39 @@ def test_watch_rounds_confirm_and_handoff() -> None:
         finally:
             watch.lmreview, watch.save, watch.patch_id = old
 
+
+def test_watch_failures_and_relabel() -> None:
+    """A failed confirmation is not a round; a failed deep review is tried again; a review that raises is
+    one FAILED line; a handoff not labeled is labeled by the next posting cycle."""
+    with tempfile.TemporaryDirectory() as d:
+        home = pathlib.Path(d)
+        (home / "reviews").mkdir()
+        w = {"repo": "o/r", "settings": dict(watch.DEFAULTS), "spent": {"review": 0.0},
+             "reviewed": {"7": {"commit": "a" * 40, "ok": True, "rounds": 1, "clean": 1, "pending": "confirm",
+                                "file": str(home / "reviews" / "7-aaaaaaaa")}}}
+        pr = {"number": 7, "headRefOid": "a" * 40}
+        from lmreview import handoff as hf
+        old = (watch.save, hf.post)
+        watch.save = lambda h, x: None
+        try:
+            watch._record(home, w, pr, False, home / "reviews" / "7-aaaaaaaa-2", 1, "boom", 0)
+            r = w["reviewed"]["7"]
+            assert r["last_ok_commit"] == "a" * 40 and r["pending"] == "confirm" and "deep" not in r
+            assert watch.to_review(w, [{**pr, "isDraft": False, "author": {"login": "x"},
+                                        "createdAt": "2026-11-01T00:00:00Z", "labels": {"nodes": []}}])
+            w["reviewed"]["8"] = {"handoff": {"decision": "ready", "labeled": False}}
+            hf.post = lambda repo, n, dec: "label lmreview-ready"
+            assert watch.relabel(w) == ["#8: handoff ready: label lmreview-ready"] and watch.relabel(w) == []
+
+            def boom(*a: object) -> str:
+                raise RuntimeError("x")
+            old_one, watch.review_one = watch.review_one, boom
+            try:
+                assert "FAILED: RuntimeError" in watch._guarded(home, w, pr, False, True)
+            finally:
+                watch.review_one = old_one
+        finally:
+            watch.save, hf.post = old
 
 if __name__ == "__main__":
     for name, f in list(globals().items()):
