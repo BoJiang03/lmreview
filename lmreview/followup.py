@@ -271,9 +271,17 @@ def progress_lines(r: dict, md: bool = True) -> list[str]:
             + ", ".join(f"{c[s]} {s}" for s in STATUSES if c.get(s)) + ".")
     out = [head, ""]
     order = {s: i for i, s in enumerate(("open", "disputed", "fixed", "withdrawn"))}
-    for it in sorted(fu["items"], key=lambda x: order.get(x["status"], 9)):
-        note = f": {it['note']}" if it.get("note") else ""
-        out.append(f"- **{it['status']}** [{it.get('severity')}] {it.get('title')}{note}")
+    line = lambda it: (f"- **{it['status']}** [{it.get('severity')}] {it.get('title')}"  # noqa: E731
+                       + (f": {it['note']}" if it.get("note") else ""))
+    items = sorted(fu["items"], key=lambda x: order.get(x["status"], 9))
+    live = [it for it in items if it["status"] not in CLOSED]  # still to act on: in view
+    done = [it for it in items if it["status"] in CLOSED]      # settled: folded
+    out += [line(it) for it in live]
+    if done:
+        label = ", ".join(f"{sum(it['status'] == s for it in done)} {s}" for s in ("fixed", "withdrawn")
+                          if any(it["status"] == s for it in done))
+        out += (["", ""] if live else []) + [f"<details><summary>{label}</summary>", ""] + [line(it) for it in done] \
+            + ["", "</details>"]
     extra = []
     if fu.get("repeats"):
         extra.append(f"{fu['repeats']} new finding(s) repeated earlier ones and are not shown again")

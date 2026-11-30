@@ -21,14 +21,14 @@ LABELS = {"ready": "lmreview-ready", "disputed": "lmreview-needs-human", "limit"
 
 
 def suspect(r: dict) -> str | None:
-    """Why review `r` may have been steered by the PR (poison.py), or None: a pattern hit, or the model
-    check found text aimed at the reviewer."""
+    """Why review `r` may have been steered by the PR (poison.py), or None. The model check decides: it
+    found text aimed at the reviewer, or the pattern scan hit and the check could not clear it (failed)."""
     s = r.get("screen") or {}
     chk = s.get("check") or {}
     if chk.get("injection"):
         return f"text aimed at the AI reviewer: \"{chk.get('quote', '')}\" ({chk.get('why', '')})"
-    if s.get("hits"):
-        return "; ".join(s["hits"][:3])
+    if s.get("hits") and chk.get("injection") is not False:
+        return "; ".join(s["hits"][:3]) + " (the model check could not clear it)"
     return None
 
 
@@ -57,13 +57,13 @@ def decide(r: dict, prev: dict, confirm: bool, max_rounds: int) -> dict:
     rounds = int(prev.get("rounds") or 0) + (0 if confirm else 1)
     new, still, disputed = open_severe(r)
     clean = int(prev.get("clean") or 0) + 1 if not (new or still or disputed) else 0
-    chk = (r.get("screen") or {}).get("check")
+    s = r.get("screen")
     if suspect(r):
         d = "suspect"
     elif disputed:
         d = "disputed"
-    elif clean >= 2 and chk is not None and chk.get("injection") is None:  # the check failed: not cleared
-        d = "suspect"
+    elif clean >= 2 and s is not None and ((s.get("check") or {}).get("injection") is not False):
+        d = "suspect"  # a screened review hands on as ready only when the model check cleared it
     elif clean >= 2:
         d = "ready"
     elif clean == 1:

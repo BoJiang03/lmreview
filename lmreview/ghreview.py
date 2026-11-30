@@ -159,12 +159,16 @@ def finding_text(f: Finding, rules: dict[str, dict], repo: str, commit: str, hea
 
 INLINE = ("blocker", "major")  # posted as inline comments, as is every finding citing a team rule (its thread
 # is where people answer the rule); the other minor/nit are one folded list in the summary
+CODE = re.compile(r"(```[\s\S]*?(?:```|$)|`[^`\n]*`)")  # fenced blocks and code spans (captured: kept by split)
 MENTION = re.compile(r"(?<![\w`/.-])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\b")
 
 
 def no_mentions(text: str) -> str:
-    """`@name` as code, so a finding never notifies anyone (its text can echo what the PR's author wrote)."""
-    return MENTION.sub(r"`@\1`", text or "")
+    """`@name` as code, so a finding never notifies anyone (its text can echo what the PR's author wrote).
+    Code blocks and code spans are left as they are: GitHub does not notify from them, and `@decorator`
+    in code must stay code."""
+    parts = CODE.split(text or "")
+    return "".join(p if k % 2 else MENTION.sub(r"`@\1`", p) for k, p in enumerate(parts))
 
 
 def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: str, inline: bool = True,

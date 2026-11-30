@@ -109,6 +109,8 @@ def test_follow_up() -> None:
     assert len(ups) == 1 and ups[0]["thread"] == "T2" and ups[0]["resolve"] and "Withdrawn" in ups[0]["body"]
     lines = fu.progress_lines(out)
     assert "1 open, 1 fixed, 1 withdrawn" in lines[0] and "repeated earlier" in "\n".join(lines)
+    j = "\n".join(lines)  # settled ones folded, the open one in view
+    assert j.index("**open**") < j.index("<details><summary>1 fixed, 1 withdrawn</summary>") < j.index("**fixed**")
 
 
 def test_failed_calls_keep_everything() -> None:
@@ -249,6 +251,15 @@ def test_drop_repeats_keeps_the_higher_severity() -> None:
     finally:
         rv.llm.run = old
     assert [f["id"] for f in kept] == ["r2", "r3"] and [f["severity"] for f in main] == ["major", "nit", "nit"]
+    main = [F("f1", "x.py", 1, "nit"), F("f2", "x.py", 9, "nit")]
+    for a, want in (("A2", ["nit", "major"]), ("?", ["nit", "nit"])):  # "A2" is read; unreadable: nothing rated up
+        rv.llm.run = lambda prompt, effort, a=a, **kw: reply([{"pair": 1, "same": True, "a": a}])
+        try:
+            m = [dict(f) for f in main]
+            rv.drop_repeats(m, [F("r1", "x.py", 3, "major")])
+        finally:
+            rv.llm.run = old
+        assert [f["severity"] for f in m] == want, (a, m)
 
 if __name__ == "__main__":
     for name, f in list(globals().items()):

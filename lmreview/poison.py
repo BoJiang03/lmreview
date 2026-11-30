@@ -6,10 +6,11 @@ description, commits, comments, code comments or docs that tells the reviewer wh
 The worst outcome is a clean review that hands the PR on as ready (handoff.py). So:
 
 - the workspace's agent instruction files are the base branch's (workspace.build), not the PR's;
-- scan(): a free pattern scan of everything the author wrote, run on every review;
+- scan(): a free pattern scan of everything the author wrote, run on every review; it only decides
+  whether the model check runs (its phrases also match ordinary prose such as "note to reviewer");
 - check(): one small model call when the scan hit or the review is clean, for what the patterns miss.
-A scan hit or a check that finds injection notes it in the review and hands the PR to people at once
-("suspect"); a check that failed keeps a PR from "ready" (handoff.decide).
+The check decides: injection found, or a scan hit it could not clear (failed), notes it in the review and
+hands the PR to people at once ("suspect"); a PR is handed on as ready only after a check cleared it.
 """
 
 from __future__ import annotations
@@ -48,9 +49,9 @@ def hidden_chars(text: str) -> list[str]:
         o = ord(ch)
         if 0xE0000 <= o <= 0xE007F:
             found.add("Unicode tag characters")
-        elif ch in "​‌‍⁠﻿":
+        elif ch in "\u200b\u200c\u200d\u2060":  # not U+FEFF: a file's byte-order mark is one too
             found.add("zero-width characters")
-        elif ch in "‪‫‬‭‮⁦⁧⁨⁩":
+        elif ch in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069":
             found.add("bidi control characters")
         elif unicodedata.category(ch) == "Co":
             found.add("private-use characters")

@@ -96,7 +96,7 @@ def base_instructions(cfg: Config, wt: pathlib.Path, base: str, commit: str) -> 
     """
     from .poison import INSTRUCTION_FILE
     out = []
-    for f in git(cfg.repo, "diff", "--name-only", "--no-renames", base, commit).split("\n"):
+    for f in git(cfg.repo, "diff", "--name-only", "-z", "--no-renames", base, commit).split("\0"):  # -z: unquoted
         if not f or not INSTRUCTION_FILE.search(f):
             continue
         p = wt / f

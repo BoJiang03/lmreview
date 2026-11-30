@@ -210,9 +210,10 @@ def drop_repeats(main: list[dict], rulecheck: list[dict], confirm: bool = True) 
             for n, (k, f, a) in enumerate(cand, 1):
                 if n in same:
                     drop.add(k)
-                    j = same[n]
-                    # which A it repeats; unsaid: the only one, else every one (rating up beats rating down)
-                    match[k] = [a[int(j) - 1]] if isinstance(j, int) and 1 <= j <= len(a) else a
+                    m = re.fullmatch(r"\s*A?(\d+)\s*", str(same[n]), re.I)
+                    j = int(m.group(1)) if m else None
+                    # which A it repeats; unsaid or unreadable: the only one, else none is rated up
+                    match[k] = [a[j - 1]] if j and 1 <= j <= len(a) else a if len(a) == 1 else []
         except (ValueError, TypeError, KeyError):
             drop, match = set(), {}
     else:
@@ -325,13 +326,15 @@ def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
 
     def side_by_side(ok: list[dict]) -> dict:
         """The runs' findings side by side, ids made unique as "<run>.<id>"."""
-        main = [f for x in ok if x.get("kind") != "rulecheck" for f in x["findings"]]
+        # copies: drop_repeats rates them up in place, and the runs' own findings stay as each run gave them
+        copy = {id(f): dict(f) for x in ok if x.get("kind") != "rulecheck" for f in x["findings"]}
+        main = list(copy.values())
         cost, kept = 0.0, {}
         for i, x in enumerate(ok):
             if x.get("kind") == "rulecheck":
                 kept[i], c = drop_repeats(main, x["findings"])
                 cost += c
-        fs = [{**f, "id": f"{i}.{f.get('id') or k}", "support": 1}
+        fs = [{**copy.get(id(f), f), "id": f"{i}.{f.get('id') or k}", "support": 1}
               for i, x in enumerate(ok, 1) for k, f in enumerate(kept.get(i - 1, x["findings"]), 1)]
         return {"findings": fs, "error": None, "raw": "", "cost": cost, "turns": 0, "denials": [], "usage": {}}
 
@@ -665,13 +668,16 @@ def review_pr(pr: int, commit: str | None = None, reviewer: str = DEFAULT_REVIEW
     raw = github.fetch_pr(pr)
     with live_workspace(cfg, raw, commit, reviewer_context(reviewer)) as (wt, c, base):
         out = run_reviewer(wt, raw, reviewer, deep=deep)
-        if out["findings"] is not None:
-            out["screen"] = screen(wt, raw, cfg, base, c, out)
-            out["cost"] = (out.get("cost") or 0.0) + (out["screen"].get("check") or {}).get("cost", 0.0)
         if prior and out["findings"] is not None and prior.get("commit"):  # the same head too: a confirmation
             from .followup import follow_up
             out = follow_up(wt, raw, {**out, "commit": c}, prior, cfg.repo,
                             f"{github.REPO_OWNER}/{github.REPO_NAME}", out.get("effort") or "medium")
+        if out["findings"] is not None:  # after the follow-up: "clean" as handoff.decide will see it
+            try:
+                out["screen"] = screen(wt, raw, cfg, base, c, out)
+            except Exception as e:  # noqa: BLE001  the paid review must not be lost; an unscreened one is not ready
+                out["screen"] = {"hits": [], "check": None, "error": str(e) or type(e).__name__}
+            out["cost"] = (out.get("cost") or 0.0) + (out["screen"].get("check") or {}).get("cost", 0.0)
     from .state import book_label, book_seed
     return {"pr": pr, "title": raw["title"], "commit": c, "base": base, "repo": f"{github.REPO_OWNER}/{github.REPO_NAME}",
             "rules_label": book_label(parse_reviewer((out.get("reviewer") or reviewer).split("#")[0])[1]),
