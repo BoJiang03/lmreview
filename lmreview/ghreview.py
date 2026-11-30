@@ -156,6 +156,9 @@ def finding_text(f: Finding, rules: dict[str, dict], repo: str, commit: str, hea
     return "\n".join(out)
 
 
+INLINE = ("blocker", "major")  # severities posted as inline comments; the rest are listed in the summary
+
+
 def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: str, inline: bool = True,
           book_url: str | None = None) -> dict:
     """The review payload for a run `r` of review_pr with findings `fs`.
@@ -175,11 +178,13 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
     lines = commentable(diff) if inline else {}
     fs = sorted(fs, key=lambda f: SEVERITIES.index(f.severity))
     ids = {f.id for f in fs}
-    comments, rest = [], []
+    comments, rest, small = [], [], []
     for f in fs:
         p = f.primary()
         a = anchor(p, lines) if p and f.scope == "line" else None
-        if a:
+        if f.severity not in INLINE:  # minor/nit: one folded list in the summary, not a comment each
+            small.append(f)
+        elif a:
             comments.append(a | {"body": AI_MARK + "\n" + FINDING_MARK.format(f.id) + "\n"
                                  + finding_text(f, rules, repo, commit, "", p, ids, book_url)})
         else:
@@ -200,6 +205,10 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
         if rest:
             body += ["", "### Not tied to a line of the diff" if comments else "### Findings"]
             body += ["\n" + finding_text(f, rules, repo, commit, "", None, ids, book_url) for f in rest]
+        if small:
+            body += ["", f"<details><summary>{len(small)} minor/nit findings</summary>", ""]
+            body += ["\n" + finding_text(f, rules, repo, commit, "", None, ids, book_url) for f in small]
+            body += ["", "</details>"]
     folded = parse_findings(r["folded"]) if r.get("folded") else []
     if folded:
         body += ["", f"<details><summary>{len(folded)} minor/nit findings on lines unchanged since the last review"

@@ -71,6 +71,8 @@ def run_deep(groups_of: object, most: int, drop: object = None) -> tuple[dict, d
         if kw.get("system"):
             return reply({"applies": [{"rule": "a1", "violated": True, "why": "w"}], "findings": [
                 {**F("r1", "x.py", "minor"), "rule": "a1"}]})
+        if prompt.startswith("Below are pairs"):  # drop_repeats: the rule check's finding is a different problem
+            return reply([])
         if prompt.startswith("Below are the findings of"):
             calls["group"] += 1
             ids = [line[1:line.index("]")] for line in prompt.splitlines() if line.startswith("[")]

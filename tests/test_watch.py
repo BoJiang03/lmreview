@@ -236,16 +236,20 @@ def test_ghreview() -> None:
     assert ghreview.anchor(L(start=20, end=30), lines) is None              # outside the diff
     assert ghreview.anchor(L(start=11, side="old"), lines) == {"path": "a.py", "line": 11, "side": "LEFT"}
     fs = parse_findings([
-        {"id": "1.f1", "severity": "minor", "scope": "line", "title": "in diff", "body": "b",
+        {"id": "1.f1", "severity": "major", "scope": "line", "title": "in diff", "body": "b",
          "locations": [{"path": "a.py", "start": 12, "end": 12}, {"path": "b.py", "start": 3, "role": "related"}]},
         {"id": "2.r1", "severity": "major", "scope": "line", "title": "outside", "body": "b", "rule": "x1",
          "locations": [{"path": "a.py", "start": 90}]},
-        {"id": "1.f2", "severity": "nit", "scope": "pr", "title": "whole pr", "body": "b", "locations": []}])
+        {"id": "1.f2", "severity": "nit", "scope": "pr", "title": "whole pr", "body": "b", "locations": []},
+        {"id": "1.f3", "severity": "minor", "scope": "line", "title": "small in diff", "body": "b",
+         "locations": [{"path": "a.py", "start": 11, "end": 11}]}])
     r = {"commit": "c" * 40, "reviewer": "p+v0001@medium-rc", "cost": 1.0, "parallel": 2, "rules_label": "o/r v0001"}
     out = ghreview.build(r, fs, DIFF, {"x1": {"when": "W"}}, "o/r")
     assert [c["line"] for c in out["comments"]] == [12] and out["event"] == "COMMENT" and out["commit_id"] == "c" * 40
     assert all(x.startswith(AI_MARK) for x in [out["body"]] + [c["body"] for c in out["comments"]])
-    assert "outside" in out["body"] and "whole pr" in out["body"] and "in diff" not in out["body"]
+    assert "outside" in out["body"] and "whole pr" in out["body"] and "**[major] in diff" not in out["body"]
+    small = out["body"][out["body"].index("2 minor/nit findings</summary>"):]  # minor/nit: folded, never inline
+    assert "small in diff" in small and "whole pr" in small
     assert "<sub>team rule `x1`</sub>" in out["body"] and "`x1` applies when: W" in out["body"] and "o/r v0001" in out["body"]
     assert "<sub>general review</sub>" in out["comments"][0]["body"] and "found by" not in out["body"]
     assert "blob/" + "c" * 40 + "/b.py#L3" in out["comments"][0]["body"]
@@ -285,7 +289,7 @@ def test_refs_link_to_comments() -> None:
     fs = parse_findings([
         {"id": "1.f1", "severity": "major", "scope": "line", "title": "First [one]", "body": "b",
          "locations": [{"path": "a.py", "start": 11}]},
-        {"id": "1.f2", "severity": "minor", "scope": "line", "title": "Second", "suggestion": "see f1",
+        {"id": "1.f2", "severity": "major", "scope": "line", "title": "Second", "suggestion": "see f1",
          "body": "the root cause of f1; not `f1` in code, nor r1 or f9", "locations": [{"path": "a.py", "start": 12}]},
         {"id": "2.r1", "severity": "nit", "scope": "pr", "title": "Third", "body": "like f1", "locations": []}])
     p = ghreview.build({"commit": "c" * 40, "reviewer": "x", "cost": 0}, fs, DIFF, {}, "o/r")

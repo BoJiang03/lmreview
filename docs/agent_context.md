@@ -60,4 +60,4 @@ later in the PR") is computed by scripts and reported next to the judge's verdic
   findings are upgraded on read. The judge refers to findings by `id`; a human comment may match
   several findings (`matched_ai` is a list, with `match_why`).
 - Rendering (Markdown / GitHub) is separate: e.g. a primary location inside the diff can become an
-  inline comment, everything else goes into the review body.
+  inline comment (blocker/major only), everything else goes into the review body (minor/nit folded).

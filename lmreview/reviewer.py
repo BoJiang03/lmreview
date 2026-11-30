@@ -165,9 +165,11 @@ def _primary_path(f: dict) -> str | None:
     return locs[0].get("path") if locs else None
 
 
-SAME_PROMPT = """Below are pairs of code review findings on the same file, citing the same team rule. For
-each pair, answer whether B raises the same problem as A (so B can be dropped as a repeat), or a
-different problem that only falls under the same rule. Answer with one ```json block:
+SAME_PROMPT = """Below are pairs of code review findings on the same pull request: in each, a finding B and the
+findings A of another review on the same file (or on the PR as a whole). For each pair, answer whether B
+raises the same problem as one of the A findings, in other words or at another place of that file (so B
+can be dropped as a repeat), or a different problem (also when it falls under the same team rule or is
+about the same code). Answer with one ```json block:
 [{{"pair": <n>, "same": true | false}}, ...]
 
 {pairs}"""
@@ -175,31 +177,32 @@ different problem that only falls under the same rule. Answer with one ```json b
 
 def drop_repeats(main: list[dict], rulecheck: list[dict], confirm: bool = True) -> tuple[list[dict], float]:
     """The rule check's findings without those the main review already raised (the main review sees the
-    rulebook too). Candidates: same rule and same primary file as a main finding. With `confirm`, one
-    small tool-less call ([review] dedupe_model, low effort) checks the candidates and keeps those that
-    raise a different problem under a broad rule; on failure every candidate is kept.
+    rulebook too, but its findings rarely cite a rule). Candidates: a rule-check finding and the main
+    findings on its primary file or on no file. With `confirm`, one small tool-less call ([review]
+    dedupe_model, low effort) checks the candidates and keeps those that raise a different problem; on
+    failure every candidate is kept. Without `confirm` only the same rule on the same file is a repeat.
 
     Returns:
         (the rule-check findings kept, the call's cost).
     """
-    by_key: dict = {}
-    for f in main:
-        if f.get("rule"):
-            by_key.setdefault((f.get("rule"), _primary_path(f)), []).append(f)
-    cand = [(k, f) for k, f in enumerate(rulecheck) if (f.get("rule"), _primary_path(f)) in by_key]
+    def near(f: dict) -> list[dict]:
+        p = _primary_path(f)
+        if not confirm:
+            return [g for g in main if g.get("rule") and g.get("rule") == f.get("rule") and _primary_path(g) == p]
+        return [g for g in main if _primary_path(g) in (p, None) or p is None]
+    cand = [(k, f, a) for k, f in enumerate(rulecheck) if (a := near(f))]
     if not cand:
         return list(rulecheck), 0.0
-    drop, cost = {k for k, _ in cand}, 0.0
+    drop, cost = {k for k, _, _ in cand}, 0.0
     if confirm:
-        brief = lambda f: f"{f.get('title', '')}: {f.get('body', '')}"  # noqa: E731
-        pairs = "\n\n".join(
-            f"Pair {n}:\n" + "\n".join(f"A: {brief(g)}" for g in by_key[(f.get('rule'), _primary_path(f))])
-            + f"\nB: {brief(f)}" for n, (_, f) in enumerate(cand, 1))
+        brief = lambda f: f"{f.get('title', '')}: {str(f.get('body', ''))[:600]}"  # noqa: E731
+        pairs = "\n\n".join(f"Pair {n}:\n" + "\n".join(f"A: {brief(g)}" for g in a) + f"\nB: {brief(f)}"
+                             for n, (_, f, a) in enumerate(cand, 1))
         r = llm.run(SAME_PROMPT.format(pairs=pairs), "low", model=str(get("review", "dedupe_model")))
         cost = r.get("cost") or 0.0
         try:
             same = {int(x["pair"]) for x in llm.extract_json(r.get("text") or "") if x.get("same") is True}
-            drop = {k for n, (k, _) in enumerate(cand, 1) if n in same}
+            drop = {k for n, (k, _, _) in enumerate(cand, 1) if n in same}
         except (ValueError, TypeError, KeyError):
             drop = set()
     return [f for k, f in enumerate(rulecheck) if k not in drop], cost

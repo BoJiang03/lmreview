@@ -65,7 +65,9 @@ rulebook (numbered from v0001), prompts and logs. Repositories never share a boo
 ### What a posted review looks like
 
 One GitHub review (event COMMENT: it neither approves nor blocks): a summary, and an inline comment per
-finding on the line of the diff it is about; a finding not on the diff goes in the summary. Each finding
+blocker/major finding on the line of the diff it is about; a finding not on the diff goes in the summary,
+and minor/nit findings are one folded list there (a long list of small comments buries the ones that matter).
+The rule check's findings that repeat a main-review finding on the same file are dropped (one small call). Each finding
 says what it rests on: a **team rule** (linked to the rule) or **general review** (the reviewer's own
 judgement). Its suggestion, the rule's text, the comments the rule was learned from, and other places
 it involves are folded under it. A mention of another finding links to that finding's comment.
