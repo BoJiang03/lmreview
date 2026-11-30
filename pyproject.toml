@@ -16,6 +16,6 @@ lmreview = "lmreview.cli:main"
 packages = ["lmreview", "lmreview._vendor", "lmreview._vendor.tomli"]
 
 [tool.setuptools.package-data]
-lmreview = ["prompts/*.md", "prompts/generic/*.md", "rules/*.jsonl", "rules/*.md", "config.toml", "state/*.json", "state/*.jsonl",
+lmreview = ["prompts/*.md", "prompts/generic/*.md", "config.toml", "state/*.json", "state/*.jsonl",
             "state/history/*", "state/prompts/*.md",
             "_vendor/tomli/LICENSE", "_vendor/tomli/py.typed"]

@@ -155,7 +155,7 @@ def distill_step(prs: set[int] | None = None, limit: int | None = None, effort: 
     max_cost = get("budget", "distill") if max_cost is None else max_cost
     with lock():
         if not head():
-            raise RuntimeError("no book in use: `lmreview book init <rules name>` first")
+            raise RuntimeError("no book in use: `lmreview book init BOOK.jsonl` first")
         if candidate():
             raise RuntimeError(f"candidate {candidate()['name']} is waiting: `lmreview book vet` it or `lmreview book discard`")
         rows = ledger()
@@ -281,7 +281,7 @@ def compress_step(max_cost: float | None = None, cfg: Config | None = None, stag
     max_cost = get("budget", "compress") if max_cost is None else max_cost
     with lock(), step("compress", f"book {vname(head())}; cap ${max_cost:.0f}") as st:
         if not head():
-            raise RuntimeError("no book in use: `lmreview book init <rules name>` first")
+            raise RuntimeError("no book in use: `lmreview book init BOOK.jsonl` first")
         if candidate():
             raise RuntimeError(f"candidate {candidate()['name']} is waiting: `lmreview book vet` it or `lmreview book discard`")
         name, parent, spent0 = candidate_name(), head(), llm.SPENT

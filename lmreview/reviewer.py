@@ -108,7 +108,7 @@ def reviewer_context(reviewer: str) -> tuple[str, ...]:
 
 
 def load_rules(name: str) -> list[dict]:
-    """Rulebook rules/<name>.jsonl: {"id", "when", "expect", "why", "examples", "paths": [glob],
+    """Rulebook `name` (state.book_path): {"id", "when", "expect", "why", "examples", "paths": [glob],
     "evidence": [comment ids], "n_prs", "status", "area",
     "kind": "principle" | "knowledge"}."""
     return [json.loads(l) for l in book_path(name).open() if l.strip()]

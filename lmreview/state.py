@@ -38,7 +38,7 @@ import shutil
 
 from typing import Iterator
 
-from .config import Config, get, PROMPTS, RULES, settings
+from .config import Config, get, PROMPTS, settings
 from .annotate import TIERS, entry_severity, severities, tier
 from .progress import note, step
 
@@ -119,13 +119,11 @@ def vname(n: int) -> str:
 
 
 def book_path(name: str) -> pathlib.Path:
-    """Where rulebook `name` lives: vNNNN in history, the candidate's name in candidate/, else rules/."""
-    if _VER.fullmatch(name):
-        return STATE / "history" / f"{name}.jsonl"
+    """Where rulebook `name` lives: the candidate's name in candidate/, a version (vNNNN) in history."""
     c = STATE / "candidate" / "meta.json"
-    if c.exists() and json.loads(c.read_text()).get("name") == name:
+    if not _VER.fullmatch(name) and c.exists() and json.loads(c.read_text()).get("name") == name:
         return STATE / "candidate" / "book.jsonl"
-    return RULES / f"{name}.jsonl"
+    return STATE / "history" / f"{name}.jsonl"
 
 
 def head() -> int:
@@ -414,12 +412,12 @@ def clear_candidate() -> None:
 
 
 def init(book: str, note: str = "", seeded_from: str | None = None) -> int:
-    """Start the state as v0001 (only when there is no state yet) from rulebook `book`: a .jsonl path (an
-    empty file starts from no entries), or a name under rules/. `seeded_from` says where the book came from
+    """Start the state as v0001 (only when there is no state yet) from rulebook file `book` (.jsonl; an
+    empty file starts from no entries). `seeded_from` says where the book came from
     when it is another repository's ("LMCache/LMCache v0036"); book_label shows it."""
     if head():
         raise RuntimeError(f"state already at {vname(head())}")
-    p = pathlib.Path(book) if book.endswith(".jsonl") else RULES / f"{book}.jsonl"
+    p = pathlib.Path(book)
     with lock():
         return new_version([json.loads(l) for l in p.open() if l.strip()], None, by="init", **{"from": str(p)},
                            note=note, **({"seeded_from": seeded_from} if seeded_from else {}))
@@ -432,7 +430,7 @@ def book_label(name: str | None) -> str:
     if not name:
         return "no rulebook"
     if not _VER.fullmatch(name):
-        return name  # a rulebook under rules/ or a candidate
+        return name  # a candidate
     return f"{REPO_OWNER}/{REPO_NAME} {name}"
 
 

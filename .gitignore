@@ -4,10 +4,6 @@ __pycache__/
 build/
 *.egg-info/
 __pycache__/
-lmreview/rules/cx*
-lmreview/rules/fx*
-lmreview/rules/mx*
-lmreview/rules/noise*
 records/
 reports/
 scripts/
