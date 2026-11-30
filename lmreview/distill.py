@@ -1,7 +1,7 @@
-"""`lmreview distill`: turn what a reviewer missed into rulebook changes; also the compress steps (trim, merge).
+"""`lmreview book distill`: turn what a reviewer missed into rulebook changes; also the compress steps (trim, merge).
 
 distill neither reviews nor judges: it learns from judged review runs (the ledger's to_distill points;
-`lmreview judge` judges runs). Findings citing a base entry that were refuted are its failure signals. Comments whose file never changed again although
+`lmreview book judge` judges runs). Findings citing a base entry that were refuted are its failure signals. Comments whose file never changed again although
 the PR got later commits are dropped.
   1. attribute (batches, no tools): learnable | context | not_issue | rejected (declined in the
      thread) | contested; for a learnable one, what the reviewer asked the author to do (a
@@ -18,7 +18,7 @@ the PR got later commits are dropped.
      motivated it, or (a merge) act exactly as the entries it replaces; a rephrasing or an unasked-for
      difference is undone. vet then replays every source of a merged entry
 Output: the candidate book (state/candidate/book.jsonl, .md readable), <data>/distill/<out>/{attribution,changes}.json.
-Whether the result is kept is `lmreview vet`'s call (vet.py).
+Whether the result is kept is `lmreview book vet`'s call (vet.py).
 Never reads test/new samples.
 """
 
@@ -39,7 +39,7 @@ from .parallel import capped_map, ensemble
 from .config import Config, get, localize_module
 from .schema import cites as finding_rules
 from .annotate import cid_of, norm
-from .state import book_path
+from .state import book_path, load_book
 from .progress import note
 from .score import load_gold, refuted
 
@@ -276,14 +276,11 @@ Answer with one JSON block only:
 ```"""
 
 
-MODEL: str | None = None  # the model of distill / trim / compress calls; None = Claude Code's default
-
-
 def _ask(prompt: str, effort: str, cfg: Config) -> tuple[object, float]:
     """One tool-less LLM call in an empty directory; returns (parsed JSON, cost)."""
     cfg.sandbox.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=cfg.sandbox) as d:
-        r = llm.run(prompt, effort, cwd=d, tools="", model=MODEL)
+        r = llm.run(prompt, effort, cwd=d, tools="")
     return llm.extract_json(r["text"]), r["cost"]
 
 
@@ -423,7 +420,7 @@ def update_rulebook(base_rules: list[dict], items: dict, evid: dict, out: str, c
     old text kept in "history") and "retire" are accepted only when the decision names failure
     signals from MIN_SIGNAL_PRS PRs or a finding (opposite, or a retry). A revision must still
     explain the entry's old evidence and corrected tests. Generalize adds a replacement that retires
-    what it replaces. Merging existing entries is consolidate()'s job. `lmreview vet` then checks every kind of change on the source PRs.
+    what it replaces. Merging existing entries is consolidate()'s job. `lmreview book vet` then checks every kind of change on the source PRs.
 
     Returns:
         (the whole rulebook: base entries, changed or not, then new ones; the list of changes)
@@ -718,23 +715,22 @@ def consolidate(rules: list[dict], base_rules: list[dict], out: str, cm: dict, e
     Returns:
         (the rulebook, change records "consolidate-*" and "verify-*").
     """
-    rules, changes = _consolidate(rules, {r["id"] for r in base_rules}, out, cm, effort, cfg, spend, max_cost, n,
-                                  incremental=True)
-    rules, more = verify_changes(rules, base_rules, out, effort, cfg, spend, max_cost, n)
     base_ids = {r["id"] for r in base_rules}
+    rules, changes = _consolidate(rules, base_ids, out, cm, effort, cfg, spend, max_cost, n)
+    rules, more = verify_changes(rules, base_rules, out, effort, cfg, spend, max_cost, n)
     return [r for r in rules if r["id"] in base_ids or r.get("status", "active") == "active"], changes + more
 
 
 def _consolidate(rules: list[dict], base_ids: set[str], out: str, cm: dict, effort: str, cfg: Config,
                  spend: list[float], max_cost: float, n: int, prompt: str = "", book: str = "",
                  absorb_ok: Callable[[str, list[str]], bool] | None = None, blocked: set[frozenset] = frozenset(),
-                 shrink: float = 1.0, final_prompt: str = "", incremental: bool = False,
+                 shrink: float = 1.0, final_prompt: str = "",
                  union: bool = False, detail: Callable[[list[str]], str] | None = None,
                  forced: list[list[str]] | None = None) -> tuple[list[dict], list[dict]]:
     """The proposing part of consolidate(): drafts, votes, final texts, applied. compress() passes its own
     `prompt` and `book` text, `final_prompt` for the final texts, `shrink` (a merge must have under that share
     of the words it replaces), `absorb_ok(into, others)` (which absorbs may happen) and `blocked` groups
-    (merges vet undid twice: not proposed again). `incremental` (consolidate in distill): a merge or absorb
+    (merges vet undid twice: not proposed again). Without `union` (consolidate in distill) a merge or absorb
     must include a NEW entry; pairs of existing entries are left to compress. `union` (compress): no vote,
     every draft's merge counts (vet is the only gate); overlapping groups are resolved by taking the group
     most drafts proposed, then the larger one, and skipping groups that share an entry with a taken one.
@@ -767,7 +763,7 @@ def _consolidate(rules: list[dict], base_ids: set[str], out: str, cm: dict, effo
             ids = sorted({x for x in d.get("rules") or [] if x in act})
             if d.get("op") in ("merge", "absorb") and len(ids) >= 2:
                 mp |= {(a, b) for i, a in enumerate(ids) for b in ids[i + 1:]
-                       if not incremental or a in new_ids or b in new_ids}
+                       if union or a in new_ids or b in new_ids}
                 if d.get("op") == "absorb" and d.get("into") in ids:
                     into[(tuple(ids), d["into"])] += 1
             elif d.get("op") == "rewrite" and len(ids) == 1 and ids[0] in new_ids:
@@ -848,7 +844,6 @@ def _consolidate(rules: list[dict], base_ids: set[str], out: str, cm: dict, effo
 
     today = dt.date.today().isoformat()
     used, k = {r["id"] for r in rules}, 0
-    drop: set[str] = set()
     add: list[dict] = []
     for i, (op, g) in enumerate(agreed):
         d = fin.get(i)
@@ -904,10 +899,10 @@ def _consolidate(rules: list[dict], base_ids: set[str], out: str, cm: dict, effo
         add.append(rep)
         changes.append({"op": "consolidate-merge", "rules": g, "new": [rid], "members": [], "concern": "",
                         "words": [sum(map(_size, olds)), _size(d)]})
-    return [r for r in rules if r["id"] not in drop] + add, changes
+    return rules + add, changes
 
 
-# compress: a step of its own (`lmreview compress`), then vet. Only absorb and merge: making the book
+# compress: a step of its own (`lmreview book compress`), then vet. Only absorb and merge: making the book
 # smaller is its whole job, so its effect can be judged on its own.
 COMPRESS = """Below is the whole LMCache review rulebook: the entries an AI reviewer is given when it reviews a
 pull request of LMCache (a KV-cache layer for LLM inference engines such as vLLM). Each entry shows its
@@ -1076,12 +1071,7 @@ text missed a proven comment, or raised findings citing it that were judged wron
 "when" so those situations are left out). For each, the failed text and what the rule check said on that comment are
 shown under "EARLIER TRY". Fix exactly that: if it did not apply, the "when" lost the situation; if it
 applied but found nothing violated, the "expect" lost the condition that comment needs. Keep the rest short.
-A repair restores the CONCRETE signal the source comment gave (e.g. "logic with a single, CUDA-only
-implementation"), quoted from the original entry or the comment. Never add a clause that overrides the
-reviewer's judgment ("even if it removes duplication", "even without visible callers", "flag it anyway"): if
-the rule check's reason would be right on other pull requests, it is a real exception; keep it and leave
-that case lost rather than bend the entry to one pull request.
-"""
+""" + REPAIR_RULE + "\n"
 
 
 TRIM_BASE, TRIM_PER = 50, 10  # trim_budget: words for one proven sample, and for each further one
@@ -1161,7 +1151,7 @@ def trim(out: str, base: str, cfg: Config | None = None, effort: str = "high", m
     """
     cfg = cfg or Config()
     _, cm = load_gold(cfg)
-    rules = [json.loads(l) for l in book_path(base).open() if l.strip()]
+    rules = load_book(base)
     act = {r["id"]: r for r in rules if r.get("status", "active") == "active"}
     before = sum(map(_size, act.values()))  # the trim below updates these entries in place
     screen_cost = screen_clarity(list(act.values()), effort, cfg) if only is None else 0.0
@@ -1377,7 +1367,6 @@ def _apply_regroup(rules: list[dict], act: dict, g: list[str], ents: list[dict],
 def _order(r: dict) -> int:
     """When an entry got its current text, as a version number: the candidate that wrote or last
     revised it (v0011c1-003 -> 11; revised by v0012c2 -> 12)."""
-    import re
     ks = [int(m.group(1)) for x in (r["id"], (r.get("revised") or {}).get("by") or "")
           for m in [re.match(r"v(\d+)", str(x))] if m]
     return max(ks or [0])
@@ -1435,7 +1424,7 @@ def compress(out: str, base: str, cfg: Config | None = None, effort: str = "high
     """
     cfg = cfg or Config()
     _, cm = load_gold(cfg)
-    base_rules = [json.loads(l) for l in book_path(base).open() if l.strip()]
+    base_rules = load_book(base)
     rules = json.loads(json.dumps(base_rules))
     feedback = feedback or []
     times = C.Counter(frozenset(f["group"]) for f in feedback)
@@ -1802,22 +1791,22 @@ def _code_at(cfg: Config, commit: str, locs: list[dict], ctx: int = 15) -> str:
 
 
 def book_meta(name: str) -> dict:
-    """rules/<name>.meta.json: how the book was made ({"base", "runs", "prs", "seen"}).
+    """<book>.meta.json (next to the book): how the book was made ({"base", "runs", "prs", "seen"}).
     A book without one (made before) counts its evidence comments as seen."""
     p = _meta_path(name)
     if p.exists():
         return json.loads(p.read_text())
-    rules = [json.loads(l) for l in book_path(name).open() if l.strip()]
+    rules = load_book(name)
     return {"seen": sorted({norm(e) for r in rules for e in r.get("evidence") or []}, key=str)}
 
 
 def write_meta(name: str, meta: dict) -> None:
-    """Write rules/<name>.meta.json."""
+    """Write <book>.meta.json (next to the book)."""
     _meta_path(name).write_text(json.dumps(meta, indent=1) + "\n")
 
 
 def _meta_path(name: str) -> pathlib.Path:
-    """rules/<name>.meta.json, or the .meta.json next to a state book."""
+    """<book>.meta.json (next to the book), or the .meta.json next to a state book."""
     b = book_path(name)
     return b.with_name(b.stem + ".meta.json")
 
@@ -1936,7 +1925,7 @@ def distill(out: str, base: str, misses_of: str, comments: list[int | str], effo
     retry); (3) update the book; (4) consolidate the whole book (parallel drafts, voted; skipped when
     write changed nothing, unless `tidy`: the base book was consolidated when it was written);
     then drop every new entry without an evidence comment of its own. Whether the
-    result is kept is `lmreview vet`'s call.
+    result is kept is `lmreview book vet`'s call.
 
     `notes`: comment id -> what earlier attempts made of it."""
     cfg = cfg or Config()
@@ -1964,7 +1953,7 @@ def distill(out: str, base: str, misses_of: str, comments: list[int | str], effo
     note(f"      attribution: {dict(C.Counter(a.get('kind') for a in att))}; {len(cs) - len(att)} not attributed")
 
     # findings: the learnable comments (an attribution from before "asks" has a candidate "rule" instead)
-    base_rules = [json.loads(l) for l in book_path(base).open() if l.strip()]
+    base_rules = load_book(base)
     written = C.defaultdict(list)  # comment -> active entries already written from it
     for r in base_rules:
         if r.get("status", "active") == "active":

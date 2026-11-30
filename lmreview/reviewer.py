@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import fnmatch
-import json
 import os
 import shutil
 import pathlib
@@ -16,7 +15,7 @@ from . import github, llm
 from .annotate import cid_of
 from .parallel import ensemble
 from .config import Config, get, localize_module, NAME
-from .state import book_path, part_path, prompt_params, prompt_path
+from .state import load_book, part_path, prompt_params, prompt_path
 from .schema import SCHEMA_VERSION, SEVERITIES, Finding, SchemaError, cites, load_findings, parse_findings, to_dicts
 from .workspace import TOOLS, live_workspace, pr_meta
 
@@ -111,7 +110,7 @@ def load_rules(name: str) -> list[dict]:
     """Rulebook `name` (state.book_path): {"id", "when", "expect", "why", "examples", "paths": [glob],
     "evidence": [comment ids], "n_prs", "status", "area",
     "kind": "principle" | "knowledge"}."""
-    return [json.loads(l) for l in book_path(name).open() if l.strip()]
+    return load_book(name)
 
 
 def rule_evidence(reviewer: str) -> set[int]:
