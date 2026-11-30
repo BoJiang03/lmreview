@@ -590,10 +590,11 @@ def test_cycle_asked_first_acked_and_statused() -> None:
     try:
         out = watch.cycle(home)
         assert [c[1] for c in calls if c[0] == "review"] == ["2"] and "1 asked by people" in out, out
-        assert api == [("POST", "repos/o/r/issues/comments/20/reactions", {"content": "eyes"})], api
-        assert statuses == [("2", "pending", "review in progress"), ("2", "success", "AI review done: ready for human review")], statuses
+        assert api == [("POST", "repos/o/r/issues/comments/20/reactions", {"content": "eyes"}),
+                       ("DELETE", "repos/o/r/issues/2/labels/lmreview-ready", None)], api  # a major: no longer ready
+        assert statuses == [("2", "pending", "review in progress"), ("2", "success", "1 blocker/major open")], statuses
         w = watch.load(home)
-        assert w["reviewed"]["2"]["asks_done"] == [20] and w["reviewed"]["2"]["handoff"]["decision"] == "ready"
+        assert w["reviewed"]["2"]["asks_done"] == [20] and "handoff" not in w["reviewed"]["2"]
         assert watch.asks(w, prs[1])[0] is None and len(w["recent_cycles"]) == 1
         # the next cycle: #1 (auto), status "1 blocker/major open"
         statuses.clear()
@@ -678,6 +679,33 @@ def test_quiet() -> None:
     assert ([p["number"] for p in a], [p["number"] for p in auto], [p["number"] for p in waiting]) == ([3], [2], [1])
     assert watch.backlog(w, [busy], NOW) == "backlog: none (1 waiting to be quiet)"
     assert watch.due(w, [busy], NOW + dt.timedelta(minutes=21))[1] != []
+
+
+def test_asked_review_reopens_ready() -> None:
+    """A maintainer's review of a PR handed over as ready that finds a blocker/major takes it back: label off,
+    status says what is open, follow-ups resume. One that finds none keeps it ready."""
+    for sev, ready in (("major", False), ("minor", True)):
+        home, w = new_home()
+        w["reviewed"]["7"] = {"commit": "7" * 40, "ok": True, "clean": 2, "rounds": 1, "file": str(home / "x"),
+                              "at": "2026-11-26T00:00:00Z", "handoff": {"decision": "ready", "labeled": True}}
+        api, statuses = [], []
+        real = (ghreview.api, ghreview.set_status, ghreview.post_review, watch.publish_book)
+        ghreview.api = lambda m, path, body=None: api.append((m, path)) or subprocess.CompletedProcess([], 0, "", "")
+        ghreview.set_status = lambda repo, sha, state, desc, url=None: statuses.append(desc) or True
+        ghreview.post_review = lambda repo, n, out, again=False: ("U", "")
+        watch.publish_book = lambda home, w: None
+        watch.lmreview = fake_lmreview([], write={"cost": 0.1, "findings": [{"severity": sev}]})
+        try:
+            line = watch.review_one(home, w, pr(7, "7" * 40) | {"asked": "review"}, post=True)
+        finally:
+            ghreview.api, ghreview.set_status, ghreview.post_review, watch.publish_book = real
+        rec = w["reviewed"]["7"]
+        if ready:
+            assert rec["handoff"]["decision"] == "ready" and not api and "ready" in statuses[-1], (line, statuses)
+        else:
+            assert "handoff" not in rec and api == [("DELETE", "repos/o/r/issues/7/labels/lmreview-ready")], api
+            assert statuses[-1] == "1 blocker/major open" and "back to the AI review loop" in line, (statuses, line)
+            assert watch.to_review(w, [pr(7, "8" * 40)]) != []  # the next push is reviewed again
 
 
 if __name__ == "__main__":

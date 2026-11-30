@@ -116,6 +116,8 @@ lmreview watch start                          # every 10 minutes, in the backgro
 - **Asking for a review.** A maintainer (admin or maintain role; not a PR author with only write access) comments `/lmreview review` (or `/lmreview deep`) on a PR, or
   labels it `lmreview-review`: the next cycle reviews its head first, even a head already reviewed or a PR already
   handed to people. The watcher answers the comment with an 👀 reaction and removes the label. A command counts once.
+  When an asked review of a PR handed over as ready finds a blocker/major, the PR is taken back: the
+  `lmreview-ready` label comes off and its pushes are reviewed again. A `needs-human` PR stays with people.
 - **Status on the commit.** Each reviewed head gets a commit status `lmreview` next to the PR's checks: pending while
   it is reviewed or waits for its confirmation review, then "N blocker/major open", "no blocker/major" or
   "ready for human review" / "needs a human", linked to the review (error after 3 failed tries).

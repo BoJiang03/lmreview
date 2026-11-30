@@ -670,6 +670,13 @@ def _record(home: pathlib.Path, w: dict, pr: dict, post: bool, out: pathlib.Path
     same = (prev.get("commit") if prev.get("ok") else prev.get("last_ok_commit")) == c
     st = handoff.decide(r, prev, same, int(s.get("max_rounds") or 0))
     rec.update(rounds=st["rounds"], clean=st["clean"])
+    reopened = None
+    new_, still_, _ = handoff.open_severe(r)
+    if pr.get("asked") and (rec.get("handoff") or {}).get("decision") == "ready" and (new_ or still_):
+        # a maintainer asked again and the review disagrees with "ready": back to the AI loop, label off
+        reopened = rec.pop("handoff")
+        if post:
+            ghreview.api("DELETE", f"repos/{w['repo']}/issues/{n}/labels/{handoff.LABELS['ready']}")
     rec.pop("pending", None)
     if st["decision"] == "confirm" and not rec.get("handoff"):
         rec["pending"] = "confirm"
@@ -698,6 +705,8 @@ def _record(home: pathlib.Path, w: dict, pr: dict, post: bool, out: pathlib.Path
         line += f"; handed to people ({st['decision']}): {ho['done']}"
     elif st["decision"] == "confirm" and not rec.get("handoff"):
         line += "; no blocker/major: one more review of this head to confirm"
+    if reopened:
+        line += "; asked review found blocker/major: no longer ready, back to the AI review loop"
     if post:
         ghreview.set_status(w["repo"], c, *status_of(r, rec), rec.get("posted"))
     w["reviewed"][str(n)] = rec
