@@ -16,7 +16,7 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from lmreview import watch  # noqa: E402
+from lmreview import ghreview, watch  # noqa: E402
 
 watch.patch_id = lambda home, repo, n, head=None: None  # no GitHub: every head is reviewed
 
@@ -216,7 +216,6 @@ rename to new.py
 
 
 def test_ghreview() -> None:
-    from lmreview import ghreview
     from lmreview.history import AI_MARK
     from lmreview.schema import parse_findings
     lines = ghreview.commentable(DIFF)
@@ -310,17 +309,16 @@ def test_post_review_falls_back() -> None:
     for name, tag in ((".ghreview.json", "inline"), (".ghreview-flat.json", "flat")):
         pathlib.Path(str(out) + name).write_text(json.dumps({"commit_id": "c", "body": tag, "comments": [], "refs": {}}))
     gh = FakeGH(fail_submit=("inline",))
-    real, watch.subprocess.run = watch.subprocess.run, gh
+    real, ghreview.subprocess.run = ghreview.subprocess.run, gh
     try:
-        assert watch.post_review("o/r", 1, out) == ("R", "")
+        assert ghreview.post_review("o/r", 1, out) == ("R", "")
     finally:
-        watch.subprocess.run = real
+        ghreview.subprocess.run = real
     assert [c for c, _ in gh.calls if "DELETE" in c]  # the refused pending review is not left behind
 
 def test_every_shown_finding_has_a_thread() -> None:
     """A PR-scope finding with a place on the diff is a line comment; one without a place is a comment on
     the most changed file; with no diff known (inline off) both are in the summary."""
-    from lmreview import ghreview
     from lmreview.schema import parse_findings
     fs = parse_findings([
         {"id": "f1", "severity": "minor", "scope": "pr", "title": "docs", "body": "b", "rule": "x1",
@@ -343,22 +341,22 @@ def test_file_comments_posted_and_retracted() -> None:
                "file_comments": [{"order": 0, "path": "a.py", "subject_type": "file", "body": "major on the file"},
                                  {"order": 2, "path": "b.py", "subject_type": "file", "body": "REFUSE list"}]}
     gh = FakeGH()
-    real, watch.subprocess.run = watch.subprocess.run, gh
+    real, ghreview.subprocess.run = ghreview.subprocess.run, gh
     try:
-        review, why = watch.post_payload("o/r", 1, payload)
+        review, why = ghreview.post_payload("o/r", 1, payload)
     finally:
-        watch.subprocess.run = real
+        ghreview.subprocess.run = real
     assert [t["body"] for t in gh.threads] == ["major on the file", "minor on a line"]
     assert gh.threads[0]["subjectType"] == "FILE" and gh.threads[1]["line"] == 12 and gh.threads[0]["pullRequestReviewId"] == "PRR"
     assert "REFUSE list" in review["body"] and why == "1 threads GitHub refused are in the summary"
     assert json.loads(gh.calls[0][1]) == {"commit_id": "c" * 40}  # opened pending: nothing sent before the threads
     payload["file_comments"][1]["body"] = "NULL list"  # GitHub answering a null thread: also to the summary
     gh = FakeGH()
-    real, watch.subprocess.run = watch.subprocess.run, gh
+    real, ghreview.subprocess.run = ghreview.subprocess.run, gh
     try:
-        review, why = watch.post_payload("o/r", 1, payload)
+        review, why = ghreview.post_payload("o/r", 1, payload)
     finally:
-        watch.subprocess.run = real
+        ghreview.subprocess.run = real
     assert "NULL list\n\n**Where:** `b.py`" in review["body"]
 
 
@@ -369,11 +367,11 @@ def test_stale_pending_review() -> None:
     payload = {"commit_id": "c", "body": "S", "refs": {}, "comments": [], "file_comments": []}
     for stale, posted in (([(4, "", [AI_MARK + " x"])], True), ([(4, "", ["my own note"])], False)):
         gh = FakeGH(stale=stale)
-        real, watch.subprocess.run = watch.subprocess.run, gh
+        real, ghreview.subprocess.run = ghreview.subprocess.run, gh
         try:
-            review, why = watch.post_payload("o/r", 1, payload)
+            review, why = ghreview.post_payload("o/r", 1, payload)
         finally:
-            watch.subprocess.run = real
+            ghreview.subprocess.run = real
         assert bool(review) == posted and (gh.stale == [] if posted else gh.stale == stale), (stale, why)
 
     from lmreview.history import AI_MARK
@@ -387,19 +385,18 @@ def test_stale_pending_review() -> None:
         elif cmd[-1].endswith("/comments"):
             return subprocess.CompletedProcess(cmd, 0, json.dumps([
                 {"id": 1, "pull_request_review_id": 9, "body": AI_MARK + " inline"},
-                {"id": 2, "pull_request_review_id": 77, "body": AI_MARK + " FA " + watch.OF_REVIEW.format(9)},
-                {"id": 3, "pull_request_review_id": 78, "body": AI_MARK + " other " + watch.OF_REVIEW.format(8)}]), "")
+                {"id": 2, "pull_request_review_id": 77, "body": AI_MARK + " FA " + ghreview.OF_REVIEW.format(9)},
+                {"id": 3, "pull_request_review_id": 78, "body": AI_MARK + " other " + ghreview.OF_REVIEW.format(8)}]), "")
         return subprocess.CompletedProcess(cmd, 0, "{}", "")
-    real, watch.subprocess.run = watch.subprocess.run, gh
+    real, ghreview.subprocess.run = ghreview.subprocess.run, gh
     try:
-        watch.retract("o/r", 1, 9)
+        ghreview.retract("o/r", 1, 9)
     finally:
-        watch.subprocess.run = real
+        ghreview.subprocess.run = real
     assert sorted(deleted) == ["repos/o/r/pulls/comments/1", "repos/o/r/pulls/comments/2"]
 
 def test_refs_link_to_comments() -> None:
     """'root cause of f1' in a finding becomes the title of finding f1 of the same run, linked to its comment."""
-    from lmreview import ghreview
     from lmreview.schema import parse_findings
     fs = parse_findings([
         {"id": "1.f1", "severity": "major", "scope": "line", "title": "First [one]", "body": "b",
@@ -412,11 +409,11 @@ def test_refs_link_to_comments() -> None:
     assert "the root cause of [[ref:1.f1]]; not `f1` in code, nor r1 or f9" in second and "see [[ref:1.f1]]" in second
     assert "like f1" in p["file_comments"][0]["body"]  # the rule check's own run has no f1
     gh = FakeGH()
-    real, watch.subprocess.run = watch.subprocess.run, gh
+    real, ghreview.subprocess.run = ghreview.subprocess.run, gh
     try:
-        review, why = watch.post_payload("o/r", 1, p)
+        review, why = ghreview.post_payload("o/r", 1, p)
     finally:
-        watch.subprocess.run = real
+        ghreview.subprocess.run = real
     sent = "".join(x or "" for _, x in gh.calls)
     assert "[[ref:" not in sent and "*First (one)*" in sent and '"refs"' not in sent
     calls = [c for c, _ in gh.calls]
@@ -449,7 +446,6 @@ def test_rule_sources() -> None:
 
 def test_book_links() -> None:
     """With a published book, the summary links the book and each cited rule links its section."""
-    from lmreview import ghreview
     from lmreview.schema import parse_findings
     fs = parse_findings([{"id": "1.f1", "severity": "major", "scope": "line", "title": "T", "body": "b", "rule": "Ab-1",
                           "locations": [{"path": "a.py", "start": 11}]}])

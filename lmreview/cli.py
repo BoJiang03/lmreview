@@ -233,7 +233,8 @@ def main(argv: list[str] | None = None) -> None:
         elif a.action == "stop":
             print(watch.stop())
         elif a.action == "retract":
-            print(watch.retract(a.repo, a.pr, a.review))
+            from .ghreview import retract
+            print(retract(a.repo, a.pr, a.review))
         elif a.action == "repost":
             print(watch.repost(a.repo, a.pr))
         else:

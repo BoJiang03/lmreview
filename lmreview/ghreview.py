@@ -10,7 +10,10 @@ Every body carries history.AI_MARK, so `lmreview sync` never takes these comment
 
 from __future__ import annotations
 
+import json
+import pathlib
 import re
+import subprocess
 
 from .history import AI_MARK
 from .provenance import QUOTE
@@ -20,7 +23,7 @@ SHOW_SOURCES = 3  # source comments listed per rule
 HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 # A finding's text names other findings by their id in its run ("root cause of f1", "see r2"); outside code
 # spans these become REF markers, and render_refs turns them into the other finding's title, linked to its
-# comment once the review is posted (watch.post_review).
+# comment once the review is posted (post_review).
 _ID_IN_TEXT = re.compile(r"(?<![\w.`-])([fr]\d+)(?![\w-])")
 REF = re.compile(r"\[\[ref:([\w.]+)\]\]")
 FINDING_MARK = "<!-- lmreview: finding {} -->"  # in each inline comment, to find its URL after posting
@@ -276,3 +279,159 @@ def most_changed(lines: dict) -> str | None:
     """The file the diff changes most; None when the diff is unknown."""
     files = changed_files(lines)
     return max(files, key=files.get) if files else None
+
+
+# ---- posting --------------------------------------------------------------------------------------
+
+def post_review(repo: str, n: int, out: pathlib.Path) -> tuple[str | None, str]:
+    """Post <out>.ghreview.json as a review of PR `n`; if GitHub refuses its inline comments (a line not in
+    the diff it computes, 422), post <out>.ghreview-flat.json (every finding in the summary) instead.
+
+    Returns:
+        (the review's URL or None, what went wrong).
+    """
+    why = ""
+    for name in (".ghreview.json", ".ghreview-flat.json"):
+        payload = pathlib.Path(str(out) + name)
+        if not payload.exists():
+            why = f"{payload.name} missing"
+            continue
+        r, why = post_payload(repo, n, json.loads(payload.read_text()))
+        if r:
+            return r.get("html_url"), why
+    return None, why
+
+
+def post_payload(repo: str, n: int, payload: dict) -> tuple[dict | None, str]:
+    """Post a ghreview.build payload as one review whose threads (line comments and comments on a file)
+    come in the payload's "order", most severe first: a pending review, its threads added one by one
+    (GraphQL addPullRequestReviewThread takes both kinds), then submitted with the summary, so GitHub sends
+    one notification. A thread GitHub refuses goes in the summary. Mentions of other findings first read
+    as their titles; once GitHub has given the comments their URLs, the texts that mention one are edited
+    to link to it (a finding in the summary: to the review).
+
+    Returns:
+        (GitHub's review object or None, what went wrong).
+    """
+    titles = payload.get("refs") or {}
+    threads = sorted(payload.get("comments", []) + (payload.get("file_comments") or []), key=lambda c: c.get("order", 0))
+    def open_pending() -> subprocess.CompletedProcess:
+        return subprocess.run(["gh", "api", "-X", "POST", f"repos/{repo}/pulls/{n}/reviews", "--input", "-"],
+                              input=json.dumps({"commit_id": payload["commit_id"]}), capture_output=True, text=True)
+    p = open_pending()
+    if p.returncode and _drop_stale_pending(repo, n):  # GitHub allows one pending review: one we left behind
+        p = open_pending()
+    if p.returncode:
+        return None, "could not open a pending review: " + (p.stderr or p.stdout).strip()[:300]
+    pending = json.loads(p.stdout)
+    lost = []
+    for c in threads:
+        body = render_refs(c["body"], titles)
+        if c.get("subject_type") == "file":
+            where = {"path": c["path"], "subjectType": "FILE"}
+        else:
+            where = {"path": c["path"], "line": c["line"], "side": c.get("side", "RIGHT"),
+                     **({"startLine": c["start_line"], "startSide": c.get("start_side", "RIGHT")}
+                        if c.get("start_line") else {})}
+        d = _graphql(ADD_THREAD, {"input": {"pullRequestReviewId": pending["node_id"], "body": body, **where}})
+        if not ((d or {}).get("addPullRequestReviewThread") or {}).get("thread"):  # GitHub can answer a null thread
+            at = f"`{c['path']}" + (f":{c['line']}" if c.get("line") else "") + "`"
+            lost.append(f"{c['body']}\n\n**Where:** {at}")  # a line comment's text does not repeat its place
+    body = payload["body"] + ("\n\n### Not posted as a thread\n\n" + "\n\n".join(lost) if lost else "")
+    s = subprocess.run(["gh", "api", "-X", "POST", f"repos/{repo}/pulls/{n}/reviews/{pending['id']}/events",
+                        "--input", "-"], input=json.dumps({"event": "COMMENT", "body": render_refs(body, titles)}),
+                       capture_output=True, text=True)
+    if s.returncode:
+        subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/pulls/{n}/reviews/{pending['id']}"],
+                       capture_output=True)
+        return None, "could not submit the review: " + (s.stderr or s.stdout).strip()[:300]
+    review = json.loads(s.stdout)
+    note = f"{len(lost)} threads GitHub refused are in the summary" if lost else ""
+    texts = [body] + [c["body"] for c in threads]
+    if not any(REF.search(t) for t in texts):
+        return review, note
+    q = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/pulls/{n}/reviews/{review['id']}/comments"],
+                       capture_output=True, text=True)
+    posted = json.loads(q.stdout) if q.returncode == 0 else []
+    urls = {fid: review.get("html_url") for fid in titles}  # in the summary unless found in a thread below
+    by_id = {}
+    for c in posted:
+        m = re.search(FINDING_MARK.format(r"([\w.]+)"), c.get("body") or "")
+        if m:
+            urls[m[1]] = c["html_url"]
+            by_id[m[1]] = c
+    bad = 0
+    for c in threads:
+        m = re.search(FINDING_MARK.format(r"([\w.]+)"), c["body"])
+        if m and REF.search(c["body"]) and m[1] in by_id:
+            bad += subprocess.run(["gh", "api", "-X", "PATCH", f"repos/{repo}/pulls/comments/{by_id[m[1]]['id']}",
+                                   "-f", f"body={render_refs(c['body'], titles, urls)}"], capture_output=True).returncode != 0
+    if REF.search(body):
+        bad += subprocess.run(["gh", "api", "-X", "PUT", f"repos/{repo}/pulls/{n}/reviews/{review['id']}",
+                               "-f", f"body={render_refs(body, titles, urls)}"], capture_output=True).returncode != 0
+    return review, "; ".join(x for x in (note, f"{bad} links to other findings not added" if bad else "") if x)
+
+
+ADD_THREAD = """mutation($input: AddPullRequestReviewThreadInput!) {
+  addPullRequestReviewThread(input: $input) { thread { id } } }"""
+
+
+def _drop_stale_pending(repo: str, n: int) -> bool:
+    """Delete a pending review we left on PR `n` (a post stopped between opening and submitting it):
+    pending reviews are seen only by their author, so one with no summary whose comments are all ours.
+    A draft the account's person writes by hand has their text in it and is never touched.
+
+    Returns:
+        whether one was deleted.
+    """
+    p = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/pulls/{n}/reviews"], capture_output=True, text=True)
+    for r in json.loads(p.stdout or "[]") if p.returncode == 0 else []:
+        if r.get("state") != "PENDING" or (r.get("body") or "").strip():
+            continue
+        q = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/pulls/{n}/reviews/{r['id']}/comments"],
+                           capture_output=True, text=True)
+        cs = json.loads(q.stdout or "[]") if q.returncode == 0 else None
+        if cs is not None and all(AI_MARK in (c.get("body") or "") for c in cs):
+            return subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/pulls/{n}/reviews/{r['id']}"],
+                                  capture_output=True).returncode == 0
+    return False
+
+
+def _graphql(query: str, variables: dict) -> dict | None:
+    """One GraphQL call (no retry: a mutation retried could post twice). Its data, or None on any error."""
+    p = subprocess.run(["gh", "api", "graphql", "--input", "-"], input=json.dumps({"query": query, "variables": variables}),
+                       capture_output=True, text=True)
+    if p.returncode:
+        return None
+    out = json.loads(p.stdout or "{}")
+    return None if out.get("errors") else out.get("data")
+
+
+RETRACTED = "*This AI review was retracted.*"
+OF_REVIEW = "<!-- lmreview-of-review:{} -->"  # comments on a file posted apart (until 2026-11-30): their review
+
+
+def retract(repo: str, n: int, review_id: int | None = None) -> str:
+    """Take back the AI reviews on PR `n` (or just `review_id`). GitHub does not delete a submitted review, so:
+    delete its inline comments, replace its summary with one line, and minimize it as outdated. Only
+    reviews carrying history.AI_MARK are touched."""
+    api = lambda *a: subprocess.run(["gh", "api", *a], capture_output=True, text=True)  # noqa: E731
+    p = api("--paginate", f"repos/{repo}/pulls/{n}/reviews")
+    if p.returncode:
+        raise RuntimeError(p.stderr.strip())
+    reviews = [r for r in json.loads(p.stdout) if AI_MARK in (r.get("body") or "")
+               and (review_id is None or r["id"] == review_id) and RETRACTED not in r["body"]]
+    if not reviews:
+        return f"#{n}: no AI review to retract"
+    comments = json.loads(api("--paginate", f"repos/{repo}/pulls/{n}/comments").stdout or "[]")
+    out = []
+    for r in reviews:
+        mine = [c for c in comments if AI_MARK in (c.get("body") or "") and (
+            c.get("pull_request_review_id") == r["id"] or OF_REVIEW.format(r["id"]) in c.get("body", ""))]
+        bad = [c["id"] for c in mine if api("-X", "DELETE", f"repos/{repo}/pulls/comments/{c['id']}").returncode]
+        api("-X", "PUT", f"repos/{repo}/pulls/{n}/reviews/{r['id']}", "-f", f"body={AI_MARK}\n{RETRACTED}")
+        m = api("graphql", "-f", "query=mutation($id: ID!) { minimizeComment(input: {subjectId: $id, classifier: OUTDATED}) "
+                "{ minimizedComment { isMinimized } } }", "-f", f"id={r['node_id']}")
+        out.append(f"#{n} review {r['id']}: {len(mine) - len(bad)}/{len(mine)} inline comments deleted, summary replaced, "
+                   + ("minimized" if m.returncode == 0 else f"not minimized ({m.stderr.strip()[:100]})"))
+    return "\n".join(out)
