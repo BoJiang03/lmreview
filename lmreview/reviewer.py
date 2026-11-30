@@ -166,10 +166,12 @@ def _primary_path(f: dict) -> str | None:
 
 
 SAME_PROMPT = """Below are pairs of code review findings on the same pull request: in each, a finding B and the
-findings A of another review on the same file (or on the PR as a whole). For each pair, answer whether B
-raises the same problem as one of the A findings, in other words or at another place of that file (so B
-can be dropped as a repeat), or a different problem (also when it falls under the same team rule or is
-about the same code). Answer with one ```json block, "a" being the number of the A finding B repeats:
+findings A of another review on the same file (or on the PR as a whole). For each pair, decide whether B is
+a repeat of one of the A findings, by one test: would the change that fixes that A finding also fix B, with
+nothing more to do for B? Then B is a repeat ("same": true), whatever its wording or the line it points at.
+If B would need any change of its own (another place, another aspect, more than the A fix does), or you are
+not sure, it is not a repeat ("same": false); being about the same code or under the same team rule is not
+enough. Answer with one ```json block, "a" being the number of the A finding B repeats:
 [{{"pair": <n>, "same": true | false, "a": <k or null>}}, ...]
 
 {pairs}"""
