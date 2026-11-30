@@ -267,26 +267,49 @@ def test_ghreview() -> None:
     assert "**o/r v0001**" in old["body"] and "seeded" not in old["body"]
 
 
+class FakeGH:
+    """GitHub as post_payload and retract call it through `gh`: a pending review, threads added by
+    GraphQL (one refused when its body holds "REFUSE"), the submit (refused for a body in `fail_submit`)."""
+
+    def __init__(self, fail_submit: tuple = ()) -> None:
+        self.calls, self.threads, self.fail_submit = [], [], fail_submit
+
+    def __call__(self, cmd: list, **kw: object) -> subprocess.CompletedProcess:
+        self.calls.append((cmd, kw.get("input")))
+        ok = lambda out: subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")  # noqa: E731
+        if cmd[:3] == ["gh", "api", "graphql"]:
+            v = json.loads(kw["input"])["variables"]["input"]
+            if "REFUSE" in v["body"]:
+                return ok({"errors": [{"message": "no"}]})
+            self.threads.append(v)
+            return ok({"data": {"addPullRequestReviewThread": {"thread": {"id": "T"}}}})
+        path = next(a for a in cmd if a.startswith("repos/"))
+        if path.endswith("/reviews") and "POST" in cmd:
+            return ok({"id": 9, "node_id": "PRR"})
+        if path.endswith("/events"):
+            body = json.loads(kw["input"])["body"]
+            if body in self.fail_submit:
+                return subprocess.CompletedProcess(cmd, 1, "", "422")
+            return ok({"id": 9, "html_url": "R", "body": body})
+        if "--paginate" in cmd:
+            return ok([{"id": 100 + i, "html_url": f"C{i}", "body": t["body"]} for i, t in enumerate(self.threads)])
+        return ok({})
+
+
 def test_post_review_falls_back() -> None:
+    """When GitHub refuses the review, the flat one (every finding in the summary) is posted instead."""
     home, _ = new_home()
     out = home / "reviews" / "1-abc"
     out.parent.mkdir()
     for name, tag in ((".ghreview.json", "inline"), (".ghreview-flat.json", "flat")):
-        pathlib.Path(str(out) + name).write_text(json.dumps({"body": tag, "comments": [], "refs": {}}))
-    sent = []
-
-    def fake_run(cmd, **kw):
-        tag = json.loads(kw["input"])["body"]
-        sent.append(tag)
-        ok = tag == "flat"
-        return subprocess.CompletedProcess(cmd, 0 if ok else 1, '{"id": 5, "html_url": "U"}' if ok else "", "" if ok else "422 line")
-    real, watch.subprocess.run = watch.subprocess.run, fake_run
+        pathlib.Path(str(out) + name).write_text(json.dumps({"commit_id": "c", "body": tag, "comments": [], "refs": {}}))
+    gh = FakeGH(fail_submit=("inline",))
+    real, watch.subprocess.run = watch.subprocess.run, gh
     try:
-        assert watch.post_review("o/r", 1, out) == ("U", "")
+        assert watch.post_review("o/r", 1, out) == ("R", "")
     finally:
         watch.subprocess.run = real
-    assert sent == ["inline", "flat"]
-
+    assert [c for c, _ in gh.calls if "DELETE" in c]  # the refused pending review is not left behind
 
 def test_every_shown_finding_has_a_thread() -> None:
     """A PR-scope finding with a place on the diff is a line comment; one without a place is a comment on
@@ -306,31 +329,23 @@ def test_every_shown_finding_has_a_thread() -> None:
     assert flat["comments"] == flat["file_comments"] == [] and "split it" in flat["body"] and "docs" in flat["body"]
 
 def test_file_comments_posted_and_retracted() -> None:
-    """A comment on a file goes after the review, names it, and is deleted when the review is retracted;
-    one GitHub refuses is put in the summary."""
-    calls = []
-
-    def fake_run(cmd: list, **kw: object) -> subprocess.CompletedProcess:
-        calls.append((cmd, kw.get("input")))
-        path = next(a for a in cmd if a.startswith("repos/"))
-        if path.endswith("/reviews") and "POST" in cmd:
-            return subprocess.CompletedProcess(cmd, 0, '{"id": 9, "html_url": "R"}', "")
-        if path.endswith("/comments") and "POST" in cmd:
-            return subprocess.CompletedProcess(cmd, 1 if "b.py" in kw["input"] else 0, "{}", "no")
-        return subprocess.CompletedProcess(cmd, 0, "{}", "")
-    payload = {"commit_id": "c" * 40, "event": "COMMENT", "body": "S", "comments": [], "refs": {},
-               "file_comments": [{"path": "a.py", "subject_type": "file", "body": "FA"},
-                                 {"path": "b.py", "subject_type": "file", "body": "FB"}]}
-    real, watch.subprocess.run = watch.subprocess.run, fake_run
+    """One review: its threads, line and file ones, added in the payload's order, then submitted; a thread
+    GitHub refuses is put in the summary. Retract deletes the review's comments (and file comments posted
+    apart before 2026-11-30, by their mark)."""
+    payload = {"commit_id": "c" * 40, "event": "COMMENT", "body": "S", "refs": {},
+               "comments": [{"order": 1, "path": "a.py", "line": 12, "side": "RIGHT", "body": "minor on a line"}],
+               "file_comments": [{"order": 0, "path": "a.py", "subject_type": "file", "body": "major on the file"},
+                                 {"order": 2, "path": "b.py", "subject_type": "file", "body": "REFUSE list"}]}
+    gh = FakeGH()
+    real, watch.subprocess.run = watch.subprocess.run, gh
     try:
         review, why = watch.post_payload("o/r", 1, payload)
     finally:
         watch.subprocess.run = real
-    sent = json.loads(calls[0][1])
-    assert "file_comments" not in sent and review["id"] == 9 and why == "1 file comments put in the summary"
-    fa = json.loads(calls[1][1])
-    assert fa["subject_type"] == "file" and fa["path"] == "a.py" and watch.OF_REVIEW.format(9) in fa["body"]
-    assert [c for c, _ in calls if "PUT" in c] and "FB" in [c for c, _ in calls if "PUT" in c][0][-1]
+    assert [t["body"] for t in gh.threads] == ["major on the file", "minor on a line"]
+    assert gh.threads[0]["subjectType"] == "FILE" and gh.threads[1]["line"] == 12 and gh.threads[0]["pullRequestReviewId"] == "PRR"
+    assert "REFUSE list" in review["body"] and why == "1 threads GitHub refused are in the summary"
+    assert json.loads(gh.calls[0][1]) == {"commit_id": "c" * 40}  # opened pending: nothing sent before the threads
 
     from lmreview.history import AI_MARK
     deleted = []
@@ -367,25 +382,15 @@ def test_refs_link_to_comments() -> None:
     second = p["comments"][1]["body"]
     assert "the root cause of [[ref:1.f1]]; not `f1` in code, nor r1 or f9" in second and "see [[ref:1.f1]]" in second
     assert "like f1" in p["file_comments"][0]["body"]  # the rule check's own run has no f1
-    calls = []
-
-    def fake_run(cmd, **kw):
-        calls.append(cmd)
-        if "POST" in cmd and "repos/o/r/pulls/1/reviews" in cmd:
-            assert "[[ref:" not in kw["input"] and "*First (one)*" in kw["input"] and '"refs"' not in kw["input"]
-            return subprocess.CompletedProcess(cmd, 0, '{"id": 9, "html_url": "R"}', "")
-        if "POST" in cmd:  # the folded list's own comment
-            assert "[[ref:" not in kw["input"] and "like f1" in kw["input"]
-            return subprocess.CompletedProcess(cmd, 0, "{}", "")
-        if "GET" in cmd or "--paginate" in cmd:
-            cs = [{"id": 100 + i, "html_url": f"C{i}", "body": c["body"]} for i, c in enumerate(p["comments"])]
-            return subprocess.CompletedProcess(cmd, 0, json.dumps(cs), "")
-        return subprocess.CompletedProcess(cmd, 0, "{}", "")
-    real, watch.subprocess.run = watch.subprocess.run, fake_run
+    gh = FakeGH()
+    real, watch.subprocess.run = watch.subprocess.run, gh
     try:
         review, why = watch.post_payload("o/r", 1, p)
     finally:
         watch.subprocess.run = real
+    sent = "".join(x or "" for _, x in gh.calls)
+    assert "[[ref:" not in sent and "*First (one)*" in sent and '"refs"' not in sent
+    calls = [c for c, _ in gh.calls]
     patches = [c for c in calls if "PATCH" in c]
     assert review["id"] == 9 and why == "" and len(patches) == 1 and patches[0][4].endswith("/comments/101")
     assert "the root cause of [First (one)](C0)" in patches[0][-1] and "see [First (one)](C0)" in patches[0][-1]

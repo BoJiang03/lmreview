@@ -639,43 +639,52 @@ def post_review(repo: str, n: int, out: pathlib.Path) -> tuple[str | None, str]:
 
 
 def post_payload(repo: str, n: int, payload: dict) -> tuple[dict | None, str]:
-    """Post a ghreview.build payload. Mentions of other findings first read as their titles; once GitHub has
-    given the inline comments their URLs, the texts that mention one are edited to link to it (a finding in
-    the summary: to the review).
+    """Post a ghreview.build payload as one review whose threads (line comments and comments on a file)
+    come in the payload's "order", most severe first: a pending review, its threads added one by one
+    (GraphQL addPullRequestReviewThread takes both kinds), then submitted with the summary, so GitHub sends
+    one notification. A thread GitHub refuses goes in the summary. Mentions of other findings first read
+    as their titles; once GitHub has given the comments their URLs, the texts that mention one are edited
+    to link to it (a finding in the summary: to the review).
 
     Returns:
         (GitHub's review object or None, what went wrong).
     """
     from .ghreview import FINDING_MARK, REF, render_refs
     titles = payload.get("refs") or {}
-    send = {k: v for k, v in payload.items() if k not in ("refs", "file_comments")}
-    send["body"] = render_refs(send["body"], titles)
-    send["comments"] = [c | {"body": render_refs(c["body"], titles)} for c in send.get("comments", [])]
+    threads = sorted(payload.get("comments", []) + (payload.get("file_comments") or []), key=lambda c: c.get("order", 0))
     p = subprocess.run(["gh", "api", "-X", "POST", f"repos/{repo}/pulls/{n}/reviews", "--input", "-"],
-                       input=json.dumps(send), capture_output=True, text=True)
-    if p.returncode:
-        return None, (p.stderr or p.stdout).strip()[:300]
-    review = json.loads(p.stdout)
-    # comments on a file: the review API takes line comments only; each names its review, for retract
+                       input=json.dumps({"commit_id": payload["commit_id"]}), capture_output=True, text=True)
+    if p.returncode:  # e.g. a pending review of ours left on the PR: GitHub allows one
+        return None, "could not open a pending review: " + (p.stderr or p.stdout).strip()[:300]
+    pending = json.loads(p.stdout)
     lost = []
-    for c in payload.get("file_comments") or []:
-        body = render_refs(c["body"], titles) + f"\n{OF_REVIEW.format(review['id'])}"
-        q = subprocess.run(["gh", "api", "-X", "POST", f"repos/{repo}/pulls/{n}/comments", "--input", "-"],
-                           input=json.dumps({"commit_id": payload["commit_id"], "path": c["path"],
-                                             "subject_type": "file", "body": body}), capture_output=True, text=True)
-        if q.returncode:
+    for c in threads:
+        body = render_refs(c["body"], titles)
+        if c.get("subject_type") == "file":
+            where = {"path": c["path"], "subjectType": "FILE"}
+        else:
+            where = {"path": c["path"], "line": c["line"], "side": c.get("side", "RIGHT"),
+                     **({"startLine": c["start_line"], "startSide": c.get("start_side", "RIGHT")}
+                        if c.get("start_line") else {})}
+        if not _graphql(ADD_THREAD, {"input": {"pullRequestReviewId": pending["node_id"], "body": body, **where}}):
             lost.append(c["body"])
-    if lost:  # not lost to the reader: the summary carries them
-        payload = {**payload, "body": payload["body"] + "\n\n### Not on a changed line\n\n" + "\n\n".join(lost)}
-        subprocess.run(["gh", "api", "-X", "PUT", f"repos/{repo}/pulls/{n}/reviews/{review['id']}",
-                        "-f", f"body={render_refs(payload['body'], titles)}"], capture_output=True)
-    texts = [payload["body"]] + [c["body"] for c in payload.get("comments", [])]
+    body = payload["body"] + ("\n\n### Not posted as a thread\n\n" + "\n\n".join(lost) if lost else "")
+    s = subprocess.run(["gh", "api", "-X", "POST", f"repos/{repo}/pulls/{n}/reviews/{pending['id']}/events",
+                        "--input", "-"], input=json.dumps({"event": "COMMENT", "body": render_refs(body, titles)}),
+                       capture_output=True, text=True)
+    if s.returncode:
+        subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/pulls/{n}/reviews/{pending['id']}"],
+                       capture_output=True)
+        return None, "could not submit the review: " + (s.stderr or s.stdout).strip()[:300]
+    review = json.loads(s.stdout)
+    note = f"{len(lost)} threads GitHub refused are in the summary" if lost else ""
+    texts = [body] + [c["body"] for c in threads]
     if not any(REF.search(t) for t in texts):
-        return review, (f"{len(lost)} file comments put in the summary" if lost else "")
+        return review, note
     q = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/pulls/{n}/reviews/{review['id']}/comments"],
                        capture_output=True, text=True)
     posted = json.loads(q.stdout) if q.returncode == 0 else []
-    urls = {fid: review.get("html_url") for fid in titles}  # in the summary unless found inline below
+    urls = {fid: review.get("html_url") for fid in titles}  # in the summary unless found in a thread below
     by_id = {}
     for c in posted:
         m = re.search(FINDING_MARK.format(r"([\w.]+)"), c.get("body") or "")
@@ -683,19 +692,33 @@ def post_payload(repo: str, n: int, payload: dict) -> tuple[dict | None, str]:
             urls[m[1]] = c["html_url"]
             by_id[m[1]] = c
     bad = 0
-    for c in payload.get("comments", []):
+    for c in threads:
         m = re.search(FINDING_MARK.format(r"([\w.]+)"), c["body"])
         if m and REF.search(c["body"]) and m[1] in by_id:
             bad += subprocess.run(["gh", "api", "-X", "PATCH", f"repos/{repo}/pulls/comments/{by_id[m[1]]['id']}",
                                    "-f", f"body={render_refs(c['body'], titles, urls)}"], capture_output=True).returncode != 0
-    if REF.search(payload["body"]):
+    if REF.search(body):
         bad += subprocess.run(["gh", "api", "-X", "PUT", f"repos/{repo}/pulls/{n}/reviews/{review['id']}",
-                               "-f", f"body={render_refs(payload['body'], titles, urls)}"], capture_output=True).returncode != 0
-    return review, (f"{bad} links to other findings not added" if bad else "")
+                               "-f", f"body={render_refs(body, titles, urls)}"], capture_output=True).returncode != 0
+    return review, "; ".join(x for x in (note, f"{bad} links to other findings not added" if bad else "") if x)
+
+
+ADD_THREAD = """mutation($input: AddPullRequestReviewThreadInput!) {
+  addPullRequestReviewThread(input: $input) { thread { id } } }"""
+
+
+def _graphql(query: str, variables: dict) -> dict | None:
+    """One GraphQL call (no retry: a mutation retried could post twice). Its data, or None on any error."""
+    p = subprocess.run(["gh", "api", "graphql", "--input", "-"], input=json.dumps({"query": query, "variables": variables}),
+                       capture_output=True, text=True)
+    if p.returncode:
+        return None
+    out = json.loads(p.stdout or "{}")
+    return None if out.get("errors") else out.get("data")
 
 
 RETRACTED = "*This AI review was retracted.*"
-OF_REVIEW = "<!-- lmreview-of-review:{} -->"  # in a comment on a file (post_payload): the review it belongs to
+OF_REVIEW = "<!-- lmreview-of-review:{} -->"  # comments on a file posted apart (until 2026-11-30): their review
 
 
 def retract(repo: str, n: int, review_id: int | None = None) -> str:

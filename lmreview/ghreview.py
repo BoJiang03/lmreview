@@ -193,7 +193,7 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
     fs = sorted(fs, key=lambda f: SEVERITIES.index(f.severity))
     ids = {f.id for f in fs}
     comments, rest, small, on_file = [], [], [], []
-    for f in fs:
+    for k, f in enumerate(fs):  # "order": the threads are posted in this order (most severe first)
         p = f.primary()
         # every finding shown gets a thread: on its line of the diff (whatever its scope, when its place is
         # there), else as a comment on a file of the diff; only with no diff known does it go in the summary
@@ -202,11 +202,11 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
         if f.severity not in INLINE and not (f.rules or f.rule):  # minor/nit without a team rule: folded list
             small.append(f)
         elif home:  # off the diff's lines: a comment on a file of the diff
-            on_file.append({"path": home, "subject_type": "file",
+            on_file.append({"order": k, "path": home, "subject_type": "file",
                             "body": AI_MARK + "\n" + FINDING_MARK.format(f.id) + "\n"
                             + finding_text(f, rules, repo, commit, "", None, ids, book_url)})
         elif a:
-            comments.append(a | {"body": AI_MARK + "\n" + FINDING_MARK.format(f.id) + "\n"
+            comments.append(a | {"order": k, "body": AI_MARK + "\n" + FINDING_MARK.format(f.id) + "\n"
                                  + finding_text(f, rules, repo, commit, "", p, ids, book_url)})
         else:
             rest.append(f)
@@ -237,7 +237,7 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
                 + ["\n" + finding_text(f, rules, repo, commit, "", None, ids, book_url) for f in small] + ["", "</details>"]
             top = most_changed(lines)
             if top:
-                on_file.append({"path": top, "subject_type": "file", "body": "\n".join(
+                on_file.append({"order": len(fs), "path": top, "subject_type": "file", "body": "\n".join(
                     [AI_MARK] + [FINDING_MARK.format(f.id) for f in small] + listed)})
                 body.append(f"\n{len(small)} minor/nit findings are one folded comment, to answer in its thread.")
             else:
