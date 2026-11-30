@@ -32,8 +32,10 @@ def new_home(**settings: object) -> tuple[pathlib.Path, dict]:
     return home, watch.load(home)
 
 
-def pr(n: int, head: str, draft: bool = False, bot: bool = False, updated: str = "2026-11-26T00:00:00Z") -> dict:
+def pr(n: int, head: str, draft: bool = False, bot: bool = False, updated: str = "2026-11-26T00:00:00Z",
+       created: str = "2026-11-20T00:00:00Z") -> dict:
     return {"number": n, "title": f"pr {n}", "isDraft": draft, "headRefOid": head, "updatedAt": updated,
+            "createdAt": created,
             "baseRefName": "main", "author": {"login": "x[bot]" if bot else "alice", "__typename": "User"}}
 
 
@@ -43,13 +45,32 @@ def test_to_review() -> None:
                      "2": {"commit": "b" * 40, "ok": True},                 # pushed since
                      "3": {"commit": "c" * 40, "ok": False, "fails": 3},    # gave up on this head
                      "4": {"commit": "d" * 40, "ok": False, "fails": 1}}    # retry
-    prs = [pr(1, "a" * 40), pr(2, "B" * 40, updated="2026-11-25T00:00:00Z"), pr(3, "c" * 40), pr(4, "d" * 40),
-           pr(5, "e" * 40, draft=True), pr(6, "f" * 40, bot=True), pr(7, "g" * 40, updated="2026-11-24T00:00:00Z")]
-    assert [p["number"] for p in watch.to_review(w, prs)] == [7, 2, 4]  # oldest update first
+    prs = [pr(1, "a" * 40), pr(2, "B" * 40, created="2026-11-19T00:00:00Z"), pr(3, "c" * 40), pr(4, "d" * 40),
+           pr(5, "e" * 40, draft=True), pr(6, "f" * 40, bot=True), pr(7, "g" * 40, created="2026-11-18T00:00:00Z")]
+    assert [p["number"] for p in watch.to_review(w, prs)] == [7, 2, 4]  # oldest created first
+    assert [p["number"] for p in watch.to_review(w, prs, again=True)] == [7, 2, 1, 3, 4]
     w["settings"]["drafts"] = True
     assert 5 in [p["number"] for p in watch.to_review(w, prs)]
-    w["settings"]["review_since"] = "2026-11-25T12:00:00Z"  # a backlog left alone
-    assert [p["number"] for p in watch.to_review(w, prs)] == [4, 5]
+
+
+def test_cycle_range_and_old_setting() -> None:
+    """A cycle reviews the settings' creation range; the old review_since setting becomes review_from."""
+    home, w = new_home(review_from="2026-11-19T00:00:00Z", review_to=None, max_reviews=1)
+    prs = [pr(1, "1" * 40, created="2026-11-18T00:00:00Z"), pr(2, "2" * 40, created="2026-11-19T00:00:00Z"),
+           pr(3, "3" * 40, created="2026-11-21T00:00:00Z")]
+    s = w["settings"]
+    assert [p["number"] for p in watch.pick_prs(w, prs, lo=s["review_from"], hi=s["review_to"])] == [2, 3]
+    watch.open_prs = lambda repo: prs
+    calls: list = []
+    watch.lmreview = fake_lmreview(calls, write={"cost": 0.1, "findings": []})
+    out = watch.cycle(home)
+    assert [c[1] for c in calls if c[0] == "review"] == ["2"] and "created 2026-11-19" in out, out
+    raw = json.loads((home / "watch.json").read_text())
+    raw["settings"] = {k: v for k, v in raw["settings"].items() if k not in ("review_from", "review_to")}
+    raw["settings"]["review_since"] = "2026-11-20T00:00:00Z"
+    (home / "watch.json").write_text(json.dumps(raw))
+    s = watch.load(home)["settings"]
+    assert s["review_from"] == "2026-11-20T00:00:00Z" and "review_since" not in s
 
 
 def put_dataset(home: pathlib.Path, prs: list[dict], comments: list[dict], samples: list[dict]) -> None:
@@ -366,6 +387,46 @@ def test_history_skips_posted_reviews() -> None:
                                   {"author": {"login": "al"}, "createdAt": "2026-11-22T00:00:00Z", "body": "human"}]}}
     h = format_history(raw)
     assert "human" in h and "AI" not in h and "reply" not in h, h
+
+
+def test_pick_prs() -> None:
+    """A one-off selection: by creation time, oldest/newest N, a date range, unreviewed heads unless again."""
+    _, w = new_home(review_from="2026-11-30T00:00:00Z")  # the cycle's range does not apply to an explicit selection
+    prs = [pr(n, str(n) * 40, created=f"2026-11-{10 + n:02d}T08:00:00Z", updated=f"2026-11-{29 - n:02d}T00:00:00Z")
+           for n in range(1, 8)] + [pr(8, "8" * 40, draft=True, created="2026-11-01T00:00:00Z")]
+    w["reviewed"] = {"2": {"commit": "2" * 40, "ok": True}}
+    def nums(lo: str | None = None, hi: str | None = None, **kw: object) -> list[int]:
+        return [p["number"] for p in watch.pick_prs(w, prs, lo=watch._bound(lo), hi=watch._bound(hi, end=True), **kw)]
+    assert nums(oldest=3) == [1, 3, 4] and nums(newest=2) == [6, 7]
+    assert nums("2026-11-13", "2026-11-15") == [3, 4, 5]  # the --to day included
+    assert nums("2026-11-13", oldest=1) == [3] and nums(oldest=2, again=True) == [1, 2]
+    assert nums(hi="2026-11-14T00:00:00Z") == [1, 3]
+    assert watch._bound("2026-11-20T05:00:00-08:00") == "2026-11-20T13:00:00Z" == watch._bound("2026-11-20T13:00:00")
+
+
+def test_reviews_run_at_once() -> None:
+    """A cycle's reviews run in parallel; each is recorded and saved."""
+    import threading
+    import time
+    home, w = new_home()
+    calls: list = []
+    inner = fake_lmreview(calls, write={"cost": 0.5, "findings": [{}]})
+    live, most = [0], [0]
+    gate = threading.Lock()
+
+    def slow(*a: object) -> tuple:
+        with gate:
+            live[0] += 1
+            most[0] = max(most[0], live[0])
+        time.sleep(0.2)
+        with gate:
+            live[0] -= 1
+        return inner(*a)
+    watch.lmreview = slow
+    lines = watch.review_many(home, w, [pr(n, str(n) * 40) for n in range(1, 5)], post=False)
+    assert most[0] == 4 and [x.split()[0] for x in lines] == ["#1", "#2", "#3", "#4"], (most, lines)
+    saved = watch.load(home)
+    assert sorted(saved["reviewed"]) == ["1", "2", "3", "4"] and saved["spent"]["review"] == 2.0
 
 
 if __name__ == "__main__":

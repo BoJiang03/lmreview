@@ -43,7 +43,9 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Iterator
 
 from .config import _CACHE
@@ -60,8 +62,11 @@ SOURCE_GLOBS = ["*.py", "*.pyi", "*.c", "*.cc", "*.cpp", "*.cu", "*.cuh", "*.h",
                 "*.m", "*.sh", "*.sql", "*.proto", "*.md", "*.rst", "*.toml", "*.yaml", "*.yml", "*.json"]
 DEFAULTS = {"review": True, "learn": True, "post": False, "drafts": False, "settle_hours": 24.0,
             "deep_label": "lmreview-deep", "deep": 5,  # a PR with this label gets a deep review (None: never)
-            "max_reviews": 5, "max_learn": 3, "round_cost": None,
-            "review_since": None,  # ISO time: open PRs last updated before it are not reviewed (a backlog)
+            "max_reviews": 5,  # reviews started per cycle, all at once (each a separate process)
+            "max_learn": 3, "round_cost": None,
+            # the PRs a cycle reviews: created in [review_from, review_to) (ISO UTC; None: open-ended). The same
+            # range as `watch review --from/--to`; review_to None follows new PRs from review_from on
+            "review_from": None, "review_to": None,
             "book_repo": None}     # owner/name of a public repository to publish the rulebook to (branch BOOK_BRANCH),
                                    # so a posted review links its rules; None: not published, not linked
 BOOK_BRANCH = "rulebooks"
@@ -72,7 +77,7 @@ query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: 100, after: $after, orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
-      nodes { number title isDraft headRefOid updatedAt baseRefName author { login __typename }
+      nodes { number title isDraft headRefOid createdAt updatedAt baseRefName author { login __typename }
               labels(first: 30) { nodes { name } } }
     }
   }
@@ -117,7 +122,11 @@ def homes() -> list[pathlib.Path]:
 def load(home: pathlib.Path) -> dict:
     """watch.json of `home`, with any settings it lacks at their defaults."""
     w = json.loads((home / "watch.json").read_text())
-    w["settings"] = {**DEFAULTS, **w.get("settings", {})}
+    old = w.get("settings", {})
+    since = old.pop("review_since", None)  # before 2026-11-30: a bound on the last update, now one on creation
+    if since and not old.get("review_from"):
+        old["review_from"] = since
+    w["settings"] = {**DEFAULTS, **old}
     return w
 
 
@@ -129,13 +138,16 @@ def save(home: pathlib.Path, w: dict) -> None:
 
 
 @contextlib.contextmanager
-def lock(home: pathlib.Path) -> Iterator[None]:
-    """One watcher per home at a time."""
+def lock(home: pathlib.Path, wait: bool = False) -> Iterator[None]:
+    """One watcher per home at a time. `wait`: wait for the one holding it (a cycle in progress) instead of failing."""
     with open(home / "watch.lock", "w") as f:
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise RuntimeError(f"another `lmreview watch` holds {home / 'watch.lock'}") from None
+            if not wait:
+                raise RuntimeError(f"another `lmreview watch` holds {home / 'watch.lock'}") from None
+            print(f"waiting for the watcher's cycle on {home.name} to finish ...", flush=True)
+            fcntl.flock(f, fcntl.LOCK_EX)
         yield
 
 
@@ -361,20 +373,64 @@ def is_bot(pr: dict) -> bool:
     return a.get("__typename") == "Bot" or (a.get("login") or "").endswith("[bot]")
 
 
-def to_review(w: dict, prs: list[dict]) -> list[dict]:
-    """The open PRs whose head has not been reviewed yet (oldest update first: a PR waits its turn)."""
+def in_range(pr: dict, lo: str | None, hi: str | None) -> bool:
+    """Whether `pr` was created in [lo, hi) (ISO UTC times; None: open-ended)."""
+    return (not lo or pr["createdAt"] >= lo) and (not hi or pr["createdAt"] < hi)
+
+
+def to_review(w: dict, prs: list[dict], again: bool = False) -> list[dict]:
+    """The open PRs to review: no drafts (unless the "drafts" setting) or bots, and a head not reviewed yet
+    (`again`: reviewed or not). Oldest created first. The range (created) is the caller's: pick_prs."""
     s, out = w["settings"], []
     for pr in prs:
         if (pr["isDraft"] and not s["drafts"]) or is_bot(pr):
             continue
-        if s.get("review_since") and pr["updatedAt"] < s["review_since"]:
+        if again:
+            out.append(pr)
             continue
         r = w["reviewed"].get(str(pr["number"])) or {}
         if r.get("commit") == pr["headRefOid"] and (r.get("ok") or r.get("fails", 0) >= MAX_FAILS) \
                 and (r.get("deep") or not deep_of(s, pr) or not r.get("ok")):  # labeled later: deep review again
             continue
         out.append(pr)
-    return sorted(out, key=lambda p: p["updatedAt"])
+    return sorted(out, key=lambda p: p["createdAt"])
+
+
+def _bound(t: str | None, end: bool = False) -> str | None:
+    """A --from / --to value as an ISO time: a date YYYY-MM-DD is its start (--to: the next day's start)."""
+    if not t:
+        return None
+    if len(t) == 10:
+        d = dt.date.fromisoformat(t) + dt.timedelta(days=1 if end else 0)
+        return d.isoformat() + "T00:00:00Z"
+    t_ = _parse(t)
+    return _iso((t_ if t_.tzinfo else t_.replace(tzinfo=dt.timezone.utc)).astimezone(dt.timezone.utc).replace(microsecond=0))
+
+
+def pick_prs(w: dict, prs: list[dict], oldest: int | None = None, newest: int | None = None,
+             lo: str | None = None, hi: str | None = None, again: bool = False) -> list[dict]:
+    """The one selection both ways of reviewing use (a cycle: the "review_from"/"review_to" range and at most
+    "max_reviews"; `watch review`: its own flags): the PRs to_review keeps, created in [lo, hi) (ISO UTC, from
+    _bound), then the `oldest` or `newest` N by creation time; with neither N, all of them.
+
+    Returns:
+        the PRs, oldest created first.
+    """
+    sel = to_review(w, [p for p in prs if in_range(p, lo, hi)], again)
+    if oldest:
+        sel = sel[:oldest]
+    elif newest:
+        sel = sel[-newest:]
+    return sel
+
+
+def _range_note(s: dict) -> str:
+    """The settings' range of PRs a cycle reviews, as text ("" when it is every PR)."""
+    lo, hi = s.get("review_from"), s.get("review_to")
+    return f", created {lo or 'any time'} to {hi or 'now and on'}" if lo or hi else ""
+
+
+_W = threading.Lock()  # guards a home's watch.json record while its reviews run in parallel
 
 
 def deep_of(s: dict, pr: dict) -> int:
@@ -394,12 +450,21 @@ def review_one(home: pathlib.Path, w: dict, pr: dict, post: bool) -> str:
     out.parent.mkdir(exist_ok=True)
     code, log = lmreview(home, w["repo"], ["review", str(n), "--commit", c, "--out", str(out)]
                          + (["--deep", str(deep)] if deep > 1 else []), f"review-{n}")
+    with _W:  # parallel reviews: one records (and posts, which publishes the book once) at a time
+        return _record(home, w, pr, post, out, code, log, deep)
+
+
+def _record(home: pathlib.Path, w: dict, pr: dict, post: bool, out: pathlib.Path, code: int, log: str,
+            deep: int) -> str:
+    """review_one's second half: record a finished review in `w` (saved) and post it if `post`."""
+    n, c = pr["number"], pr["headRefOid"]
     prev = w["reviewed"].get(str(n)) or {}
     fails = prev.get("fails", 0) if prev.get("commit") == c else 0
     rec = {"commit": c, "at": _iso(_now()), "ok": code == 0 and out.with_suffix(".json").exists(),
            **({"deep": deep} if deep > 1 else {})}
     if not rec["ok"]:
         w["reviewed"][str(n)] = {**rec, "fails": fails + 1, "error": log.strip().splitlines()[-1:] or [""]}
+        save(home, w)
         return f"#{n} {c[:8]}: review FAILED ({fails + 1}/{MAX_FAILS}), see {home / 'logs'}"
     r = json.loads(out.with_suffix(".json").read_text())
     rec["cost"] = float(r.get("cost") or 0)
@@ -413,7 +478,41 @@ def review_one(home: pathlib.Path, w: dict, pr: dict, post: bool) -> str:
         rec["posted"], why = post_review(w["repo"], n, out)
         line += f"; posted {rec['posted']}" if rec["posted"] else f"; post FAILED: {why}"
     w["reviewed"][str(n)] = rec
+    save(home, w)
     return line
+
+
+def review_many(home: pathlib.Path, w: dict, prs: list[dict], post: bool, dry_run: bool = False) -> list[str]:
+    """Review `prs` all at once (one process each); a line per PR, in the order given."""
+    if dry_run:
+        return [f"would review #{p['number']} {p['headRefOid'][:8]} (created {p['createdAt'][:10]}) {p['title'][:70]}"
+                + (" and post it" if post else "") for p in prs]
+    if not prs:
+        return []
+    with ThreadPoolExecutor(len(prs)) as ex:
+        return list(ex.map(lambda p: review_one(home, w, p, post), prs))
+
+
+def review_now(repo: str, oldest: int | None = None, newest: int | None = None, created_from: str | None = None,
+               created_to: str | None = None, prs: list[int] | None = None, again: bool = False,
+               dry_run: bool = False) -> str:
+    """Review a chosen set of `repo`'s open PRs now, all at once, posting by the "post" setting; nothing is
+    learned. `prs`: these numbers; else pick_prs. Waits for a cycle of the background watcher in progress."""
+    home = home_of(repo)
+    with lock(home, wait=True):
+        w = load(home)
+        open_ = open_prs(w["repo"])
+        if prs:
+            want = set(prs)
+            sel = to_review(w, [p for p in open_ if p["number"] in want], again)
+            missing = want - {p["number"] for p in open_}
+        else:
+            sel = pick_prs(w, open_, oldest, newest, _bound(created_from), _bound(created_to, end=True), again)
+            missing = set()
+        head = (f"[{_iso(_now())}] {w['repo']}" + (" (dry run)" if dry_run else "")
+                + f": {len(sel)} PR(s) selected" + (f"; not open: {sorted(missing)}" if missing else ""))
+        lines = review_many(home, w, sel, w["settings"]["post"], dry_run)
+    return "\n".join([head] + ["  " + x for x in lines])
 
 
 def post_review(repo: str, n: int, out: pathlib.Path) -> tuple[str | None, str]:
@@ -592,31 +691,21 @@ def learn(home: pathlib.Path, w: dict, samples: list[dict]) -> str:
     return f"learned {len(keys)} sample(s): {' '.join(keys)}; ${spent:.2f}" + (f"; book {book[-1]}" if book else "")
 
 
-def cycle(home: pathlib.Path, dry_run: bool = False, now: dt.datetime | None = None, only: set[int] | None = None) -> str:
-    """One review + learn pass over the repository of `home`. `dry_run`: only list what would be done
-    (sync still runs: it is free and changes only the local dataset). `only`: review just these PRs, again
-    even if their head was reviewed already."""
-    w = load(home)
-    s, repo, lines = w["settings"], w["repo"], []
+def cycle(home: pathlib.Path, dry_run: bool = False, now: dt.datetime | None = None) -> str:
+    """One review + learn pass over the repository of `home`: the unreviewed heads of the PRs created in the
+    settings' range, oldest first, at most "max_reviews" at once. `dry_run`: only list what would be done
+    (sync still runs: it is free and changes only the local dataset). Choosing PRs by hand: review_now."""
     with lock(home):
+        w = load(home)  # inside the lock: a `watch review` that just finished has saved its records
+        s, repo, lines = w["settings"], w["repo"], []
         if s["review"]:
             prs = open_prs(repo)
-            if only:
-                prs = [p for p in prs if p["number"] in only]
-                for p in prs:
-                    w["reviewed"].pop(str(p["number"]), None)
-            todo = to_review(w, prs)
+            todo = pick_prs(w, prs, lo=s["review_from"], hi=s["review_to"])
             drafts = sum(p["isDraft"] for p in prs) if not s["drafts"] else 0
             lines.append(f"review: {len(prs)} open PRs ({drafts} drafts, {sum(map(is_bot, prs))} by bots: skipped), "
-                         f"{len(todo)} with an unreviewed head"
+                         f"{len(todo)} with an unreviewed head" + _range_note(s)
                          + (f", reviewing {min(len(todo), s['max_reviews'])} now" if todo else ""))
-            for pr in todo[:s["max_reviews"]]:
-                if dry_run:
-                    lines.append(f"  would review #{pr['number']} {pr['headRefOid'][:8]} {pr['title'][:70]}"
-                                 + (" and post it" if s["post"] else ""))
-                else:
-                    lines.append("  " + review_one(home, w, pr, s["post"]))
-                    save(home, w)
+            lines += ["  " + x for x in review_many(home, w, todo[:s["max_reviews"]], s["post"], dry_run)]
         if s["learn"]:
             code, out = lmreview(home, repo, ["sync"], "sync")
             if code:
@@ -639,10 +728,8 @@ def cycle(home: pathlib.Path, dry_run: bool = False, now: dt.datetime | None = N
     return f"[{_iso(_now())}] {repo}" + (" (dry run)" if dry_run else "") + "\n" + "\n".join(lines)
 
 
-def run(repos: list[str] | None = None, once: bool = False, interval: int = 600, dry_run: bool = False,
-        only: set[int] | None = None) -> None:
-    """Cycle over `repos` (default: every watched one) every `interval` seconds; `once`: one cycle; `only`:
-    one cycle that reviews just these PRs."""
+def run(repos: list[str] | None = None, once: bool = False, interval: int = 600, dry_run: bool = False) -> None:
+    """Cycle over `repos` (default: every watched one) every `interval` seconds; `once`: one cycle."""
     bad = preflight()
     if bad:
         raise RuntimeError("cannot watch: " + "; ".join(bad))
@@ -652,10 +739,10 @@ def run(repos: list[str] | None = None, once: bool = False, interval: int = 600,
             raise RuntimeError(f"nothing watched under {root()}: `lmreview watch add OWNER/NAME` first")
         for h in hs:
             try:
-                print(cycle(h, dry_run, only=only), flush=True)
+                print(cycle(h, dry_run), flush=True)
             except Exception as e:  # one repository failing does not stop the others
                 print(f"[{_iso(_now())}] {h.name}: cycle FAILED: {e}", flush=True)
-        if once or dry_run or only:
+        if once or dry_run:
             return
         time.sleep(interval)
 
@@ -728,7 +815,7 @@ def status() -> str:
                    f"learned; spent review ${w['spent']['review']:.2f}, learn ${w['spent']['learn']:.2f}; "
                    f"{w['cycles']} cycles, last {w['last_cycle'] or 'never'}\n  review {s['review']} (post {s['post']}, "
                    f"drafts {s['drafts']}, at most {s['max_reviews']}/cycle"
-                   + (f", PRs updated since {s['review_since']}" if s.get("review_since") else "") + "); learn {s['learn']} (from {w['learn_from']}, "
+                   + _range_note(s) + f"); learn {s['learn']} (from {w['learn_from']}, "
                    f"settle {s['settle_hours']}h, at most {s['max_learn']} samples/cycle, round cap "
                    f"{'default' if s['round_cost'] is None else '$' + str(s['round_cost'])})")
     return "\n".join(out + ([] if len(out) > 1 else [f"nothing watched under {root()}"]))

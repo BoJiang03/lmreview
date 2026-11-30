@@ -83,7 +83,7 @@ Design: `docs/mechanism.md`.
 ```bash
 lmreview watch add OWNER/NAME                 # its home: clone, prompts, rulebook v0001, settings (free)
 lmreview watch run OWNER/NAME --once --dry-run   # what a cycle would review and learn (free)
-lmreview watch set OWNER/NAME --post --review-since now --book-repo YOU/PUBLIC_REPO
+lmreview watch set OWNER/NAME --post --from now --book-repo YOU/PUBLIC_REPO
 lmreview watch start                          # every 10 minutes, in the background; `watch status`, `watch stop`
 ```
 
@@ -95,6 +95,16 @@ lmreview watch start                          # every 10 minutes, in the backgro
   rules are kept in `<home>/state/sources.json`, so a review can still link a rule to where it was learned.
 - **Settings.** `<home>/config.toml` on top of `lmreview/config.toml`: `[project]` (name, description, source
   file types), `[dataset]` (main branch, the date from which PRs are collected and learned from).
+- **Which PRs, one rule for both ways.** A PR is reviewed when it is in range and its head has not been
+  reviewed (no drafts, no bots); a new push is a new head, so it is reviewed again. The range is by creation
+  time: `--from WHEN --to WHEN` (a date YYYY-MM-DD, an ISO time, or `now`; a `--to` date includes that day).
+  - **Following** (the watcher): `watch set OWNER/NAME --from 2026-11-25` (no `--to`: new PRs keep coming in),
+    then `watch start`. Each cycle (every 10 minutes) takes the oldest created first, up to `--max-reviews`
+    (default 5), all at once. `--from now` reviews only PRs opened from now on.
+  - **Once** (now, then done): `watch review OWNER/NAME` with the same `--from/--to`, and `--oldest N` /
+    `--newest N` (by creation time) or `--prs N ...`; `--again` also takes heads already reviewed, `--dry-run`
+    lists them. It ignores the watcher's range, posts by the `post` setting, learns nothing, and waits for a
+    cycle in progress. Both share one record, so the watcher does not review again what was reviewed once.
 - **Deep review.** A PR labeled `lmreview-deep` gets a deep review (`--deep-label`, `--deep N`, default 5;
   `--deep-label ''` turns it off). A head already reviewed normally is reviewed again once the label is added.
 - **Posting.** A GitHub review per PR head: a summary and an inline comment per finding, each saying whether it

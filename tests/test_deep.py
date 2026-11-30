@@ -127,6 +127,7 @@ def test_watch_label_asks_for_a_deep_review() -> None:
     """A labeled PR gets the deep count; a head reviewed normally is reviewed again once labeled."""
     s = dict(watch.DEFAULTS)
     p = {"number": 7, "title": "t", "isDraft": False, "headRefOid": "a" * 40, "updatedAt": "2026-11-26T00:00:00Z",
+         "createdAt": "2026-11-25T00:00:00Z",
          "baseRefName": "main", "author": {"login": "alice", "__typename": "User"}, "labels": {"nodes": []}}
     labeled = {**p, "labels": {"nodes": [{"name": "lmreview-deep"}]}}
     assert watch.deep_of(s, p) == 0 and watch.deep_of(s, labeled) == 5

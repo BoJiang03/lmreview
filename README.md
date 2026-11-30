@@ -20,7 +20,7 @@ Needs `claude` (logged in; reviews bill your account), `gh` (`gh auth login`), `
 bin/lmreview watch add OWNER/NAME                     # set the repository up (free): its home, prompts, rulebook
 bin/lmreview review https://github.com/OWNER/NAME/pull/123     # review one PR now, locally
 bin/lmreview watch run OWNER/NAME --once --dry-run    # what following it would review and learn (free)
-bin/lmreview watch set OWNER/NAME --post --review-since now    # post reviews on the PRs updated from now on
+bin/lmreview watch set OWNER/NAME --post --from now    # post reviews on the PRs opened from now on
 bin/lmreview watch start                              # follow it in the background
 ```
 
@@ -42,17 +42,19 @@ that repository's rules; `lmreview watch add` creates the home. See docs/usage.m
 
 `lmreview watch` follows repositories the `gh` login can read. Each cycle, per repository:
 
-- **review**: every open PR whose head changed is reviewed once (drafts and bots skipped; at most
-  `max_reviews` per cycle; `--review-since` leaves an older backlog alone). The review is kept in the
-  repository's home and, with `--post`, posted as a GitHub review.
+- **review**: every open PR created in the range `--from`/`--to` (default: any time) whose head has not been
+  reviewed is reviewed once, oldest first (drafts and bots skipped; up to `max_reviews` per cycle, run at
+  once). `watch review` reviews a chosen set now with the same range, `--oldest/--newest N` or `--prs`. The
+  review is kept in the repository's home and, with `--post`, posted as a GitHub review.
 - **learn**: `sync` collects the human reviews; every sample that has settled (PR closed, commit no longer
   the head, or no human comment for `settle_hours`) is learned from with `round`, at most `max_learn` per
   cycle. Only reviews made after `add` are learned from, unless `--backfill`.
 
 ```
 bin/lmreview watch add OWNER/NAME [--since DATE] [--backfill] [--book B.jsonl] [--prompts auto|lmcache|generic|DIR]
-bin/lmreview watch set OWNER/NAME [--post] [--no-learn] [--review-since now] [--max-reviews 3] [--book-repo OWNER/NAME] ...
-bin/lmreview watch run [OWNER/NAME ...] [--once] [--prs N ...] [--dry-run]
+bin/lmreview watch set OWNER/NAME [--post] [--no-learn] [--from WHEN] [--to WHEN] [--max-reviews 3] [--book-repo OWNER/NAME] ...
+bin/lmreview watch run [OWNER/NAME ...] [--once] [--dry-run]
+bin/lmreview watch review OWNER/NAME [--from WHEN] [--to WHEN] [--oldest N | --newest N | --prs N ...] [--again] [--dry-run]
 bin/lmreview watch start [--interval 600] | stop | status     # in the background, detached; log: <watch root>/watch.log
 bin/lmreview watch retract OWNER/NAME PR | repost OWNER/NAME PR
 ```

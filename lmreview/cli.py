@@ -98,20 +98,34 @@ def main(argv: list[str] | None = None) -> None:
                         "head, or no human commented on it for this long (default 24)")
         p_.add_argument("--deep-label", help="a PR with this label gets a deep review (default lmreview-deep; '' = off)")
         p_.add_argument("--deep", type=int, help="main reviews of a deep review (default 5)")
-        p_.add_argument("--max-reviews", type=int, help="reviews per cycle per repository (default 5)")
+        p_.add_argument("--max-reviews", type=int, help="reviews per cycle per repository, run at once (default 5)")
         p_.add_argument("--max-learn", type=int, help="samples per round per cycle (default 3)")
         p_.add_argument("--round-cost", type=float, help="cap ($) for each step of a round (default: round's own)")
         p_.add_argument("--book-repo", help="OWNER/NAME of a public repository to publish the rulebook to (branch "
                         "rulebooks), so posted reviews link their rules; '' = off")
-        p_.add_argument("--review-since", help="ISO time (e.g. 2026-11-27T21:00:00Z) or 'now': open PRs last updated "
-                        "before it are not reviewed, so a backlog of old PRs is left alone")
+        p_.add_argument("--from", dest="review_from", metavar="WHEN", help="cycles review PRs created from WHEN on: a "
+                        "date (YYYY-MM-DD), an ISO time or 'now' (only new PRs); '' = any time (the default)")
+        p_.add_argument("--to", dest="review_to", metavar="WHEN", help="... and created up to WHEN (a date: that day "
+                        "included); '' = no end (the default: new PRs keep being reviewed)")
     wr = ws.add_parser("run", help="cycle: review + learn on every watched repository (or these)")
     wr.add_argument("repos", nargs="*")
     wr.add_argument("--once", action="store_true", help="one cycle, then exit")
     wr.add_argument("--interval", type=int, default=600, help="seconds between cycles (default 600)")
-    wr.add_argument("--prs", type=int, nargs="+", help="one cycle that reviews just these PRs (again, if reviewed)")
     wr.add_argument("--dry-run", action="store_true", help="list what would be reviewed and learned; no LLM calls, "
                     "nothing posted (sync still updates the local dataset)")
+    wv = ws.add_parser("review", help="review chosen open PRs of a watched repository now, all at once (posted by its "
+                                      "\"post\" setting; nothing learned; waits for a cycle of the watcher in progress)")
+    wv.add_argument("repo")
+    wn = wv.add_mutually_exclusive_group()
+    wn.add_argument("--oldest", type=int, metavar="N", help="the N oldest by creation time (after --from/--to)")
+    wn.add_argument("--newest", type=int, metavar="N", help="the N newest by creation time (after --from/--to)")
+    wv.add_argument("--from", dest="created_from", metavar="WHEN",
+                    help="created from WHEN on (a date YYYY-MM-DD or an ISO time), as `watch set --from`")
+    wv.add_argument("--to", dest="created_to", metavar="WHEN", help="created up to WHEN (a date: that day included), "
+                    "as `watch set --to`")
+    wv.add_argument("--prs", type=int, nargs="+", help="just these PRs (instead of --oldest/--newest/--from/--to)")
+    wv.add_argument("--again", action="store_true", help="also heads already reviewed (default: unreviewed heads only)")
+    wv.add_argument("--dry-run", action="store_true", help="list what would be reviewed; nothing run or posted")
     wst = ws.add_parser("start", help="run the watcher in the background, detached from the terminal (log: <watch root>/watch.log)")
     wst.add_argument("repos", nargs="*")
     wst.add_argument("--interval", type=int, default=600, help="seconds between cycles (default 600)")
@@ -187,21 +201,27 @@ def main(argv: list[str] | None = None) -> None:
         note(f"lmreview {' '.join(argv if argv is not None else sys.argv[1:])} | log: {tee(a.cmd, Config().data)}")
     if a.cmd == "watch":
         from . import watch
-        keys = ("review", "learn", "post", "drafts", "settle_hours", "max_reviews", "max_learn", "round_cost", "review_since",
+        keys = ("review", "learn", "post", "drafts", "settle_hours", "max_reviews", "max_learn", "round_cost", "review_from", "review_to",
                 "book_repo", "deep_label", "deep")
         opts = {k: getattr(a, k) for k in keys if getattr(a, k, None) is not None}
         if opts.get("deep_label") == "":
             opts["deep_label"] = None
         if opts.get("book_repo") == "":
             opts["book_repo"] = None
-        if opts.get("review_since") == "now":
-            opts["review_since"] = watch._iso(watch._now())
+        for k, end in (("review_from", False), ("review_to", True)):  # '' clears; a --to date includes that day
+            if k in opts:
+                opts[k] = (watch._iso(watch._now().replace(microsecond=0)) if opts[k] == "now"
+                           else watch._bound(opts[k], end) if opts[k] else None)
         if a.action == "add":
             print(watch.add(a.repo, a.since, a.book, a.backfill, a.prompts, **opts))
         elif a.action == "set":
             print(watch.set_(a.repo, **opts))
         elif a.action == "run":
-            watch.run(a.repos or None, a.once, a.interval, a.dry_run, set(a.prs or []) or None)
+            watch.run(a.repos or None, a.once, a.interval, a.dry_run)
+        elif a.action == "review":
+            if a.prs and (a.oldest or a.newest or a.created_from or a.created_to):
+                sys.exit("--prs takes no --oldest/--newest/--from/--to")
+            print(watch.review_now(a.repo, a.oldest, a.newest, a.created_from, a.created_to, a.prs, a.again, a.dry_run))
         elif a.action == "start":
             print(watch.start(a.repos or None, a.interval))
         elif a.action == "stop":
