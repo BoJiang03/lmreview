@@ -15,6 +15,7 @@ import subprocess
 
 from . import github, llm
 from .history import AI_MARK
+from .schema import SEVERITIES
 from .workspace import TOOLS, git_lock
 
 STATUSES = ("open", "fixed", "disputed", "withdrawn")
@@ -236,7 +237,8 @@ def progress_lines(r: dict, md: bool = True) -> list[str]:
     order = {s: i for i, s in enumerate(("open", "disputed", "fixed", "withdrawn"))}
     line = lambda it: (f"- **{it['status']}** [{it.get('severity')}] {it.get('title')}"  # noqa: E731
                        + (f": {it['note']}" if it.get("note") else ""))
-    items = sorted(fu["items"], key=lambda x: order.get(x["status"], 9))
+    sev = {s: i for i, s in enumerate(SEVERITIES)}  # most severe first within a status
+    items = sorted(fu["items"], key=lambda x: (order.get(x["status"], 9), sev.get(x.get("severity"), 9)))
     live = [it for it in items if it["status"] not in CLOSED]  # still to act on
     done = [it for it in items if it["status"] in CLOSED]      # settled: folded
     held = [it for it in live if it["status"] != "open"]       # disputed: in view, people decide
