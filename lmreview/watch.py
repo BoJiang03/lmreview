@@ -472,7 +472,9 @@ def asks(w: dict, pr: dict) -> tuple[str | None, list[int], bool]:
         ids.append(c["databaseId"])
         kind = "deep" if m[1] == "deep" or kind == "deep" else "review"
     by = [e for e in ((pr.get("timelineItems") or {}).get("nodes") or []) if (e.get("label") or {}).get("name") == ASK_LABEL]
-    label = ASK_LABEL in labels_of(pr) and bool(by) and maintainer(w, (by[-1].get("actor") or {}).get("login"))
+    rec = w["reviewed"].get(str(pr["number"])) or {}
+    label = ASK_LABEL in labels_of(pr) and bool(by) and (by[-1].get("createdAt") or "") > rec.get("label_done_at", "") \
+        and maintainer(w, (by[-1].get("actor") or {}).get("login"))  # once per labeling, even if removing it fails
     return kind or ("review" if label else None), ids, label
 
 
@@ -487,12 +489,17 @@ def asked_prs(w: dict, prs: list[dict]) -> list[dict]:
     return sorted(out, key=lambda p: p["createdAt"])
 
 
-def ack(w: dict, pr: dict) -> None:
-    """Mark the asks of `pr` handled (saved by the caller), on GitHub too: an eyes reaction on each comment,
-    the label removed."""
+def ack(w: dict, pr: dict, post: bool) -> None:
+    """Mark the asks of `pr` handled (saved by the caller); with `post`, on GitHub too: an eyes reaction on
+    each comment, the label removed."""
     _, ids, label = asks(w, pr)
     rec = w["reviewed"].setdefault(str(pr["number"]), {})
     rec["asks_done"] = (rec.get("asks_done") or [])[-50:] + ids
+    if label:
+        by = [e for e in pr["timelineItems"]["nodes"] if (e.get("label") or {}).get("name") == ASK_LABEL]
+        rec["label_done_at"] = by[-1].get("createdAt") or _iso(_now())
+    if not post:
+        return
     for i in ids:
         ghreview.api("POST", f"repos/{w['repo']}/issues/comments/{i}/reactions", {"content": "eyes"})
     if label:
@@ -615,9 +622,9 @@ def review_one(home: pathlib.Path, w: dict, pr: dict, post: bool, skip_rebase: b
         k += 1
         out = home / "reviews" / f"{name}-{k}"
     last = home / "reviews" / (name if k == 2 else f"{name}-{k - 1}")
-    recorded = {prev.get("file"), prev.get("last_ok_file")}
-    if k > 1 and str(last) not in recorded and prev.get("at") \
-            and last.with_suffix(".json").stat().st_mtime > _parse(prev["at"]).timestamp():
+    recorded = {prev.get("file"), prev.get("last_ok_file"), prev.get("failed_file")}
+    if k > 1 and str(last) not in recorded and (not prev.get("at")
+                                                or last.with_suffix(".json").stat().st_mtime > _parse(prev["at"]).timestamp()):
         # finished after the last record, but the watcher stopped before recording it: record it, no new run
         with _W:
             return _record(home, w, pr, post, last, 0, "", deep, patch) + " (recorded late)"
@@ -640,7 +647,7 @@ def _record(home: pathlib.Path, w: dict, pr: dict, post: bool, out: pathlib.Path
     s = w["settings"]
     prev = w["reviewed"].get(str(n)) or {}
     fails = prev.get("fails", 0) if prev.get("commit") == c else 0
-    keep = {k: prev[k] for k in ("rounds", "clean", "patch", "handoff", "asks_done") if k in prev}
+    keep = {k: prev[k] for k in ("rounds", "clean", "patch", "handoff", "asks_done", "label_done_at") if k in prev}
     rec = {**keep, "commit": c, "at": _iso(_now()), "ok": code == 0 and out.with_suffix(".json").exists(),
            **({"deep": deep} if deep > 1 else {})}
     if not rec["ok"]:
@@ -651,7 +658,8 @@ def _record(home: pathlib.Path, w: dict, pr: dict, post: bool, out: pathlib.Path
         w["reviewed"][str(n)] = {**rec, **({"last_ok_file": last} if last else {}),
                                  **({"last_ok_commit": last_c} if last_c else {}),
                                  **({"pending": prev["pending"]} if prev.get("pending") else {}),
-                                 "fails": fails + 1, "error": log.strip().splitlines()[-1:] or [""]}
+                                 "fails": fails + 1, "error": log.strip().splitlines()[-1:] or [""],
+                                 "failed_file": str(out)}  # its .json may exist (a later step failed): not a review
         save(home, w)
         if post:
             ghreview.set_status(w["repo"], c, "pending" if fails + 1 < MAX_FAILS else "error",
@@ -875,8 +883,8 @@ def cycle(home: pathlib.Path, dry_run: bool = False, now: dt.datetime | None = N
                 w.setdefault("recent_cycles", []).append(_iso(_now()))
                 w["recent_cycles"] = w["recent_cycles"][-6:]
                 for p in now_:
-                    if p.get("asked") and s["post"]:
-                        ack(w, p)
+                    if p.get("asked"):
+                        ack(w, p, s["post"])
                 save(home, w)
             lines += ["  " + x for x in review_many(home, w, now_, s["post"], dry_run)]
             if s["post"] and not dry_run:

@@ -550,7 +550,8 @@ def comment(i: int, body: str, who: str = "bob", at: str = "2026-11-26T00:00:00Z
 def labeled(who: str) -> dict:
     """The ASK_LABEL on a PR, added by `who`."""
     return {"labels": {"nodes": [{"name": watch.ASK_LABEL}]},
-            "timelineItems": {"nodes": [{"label": {"name": watch.ASK_LABEL}, "actor": {"login": who}}]}}
+            "timelineItems": {"nodes": [{"label": {"name": watch.ASK_LABEL}, "actor": {"login": who},
+                                         "createdAt": "2026-11-26T00:00:00Z"}]}}
 
 
 def test_asks() -> None:
@@ -690,8 +691,8 @@ def test_asked_review_reopens_ready() -> None:
                               "at": "2026-11-26T00:00:00Z", "handoff": {"decision": "ready", "labeled": True}}
         api, statuses = [], []
         real = (ghreview.api, ghreview.set_status, ghreview.post_review, watch.publish_book)
-        ghreview.api = lambda m, path, body=None: api.append((m, path)) or subprocess.CompletedProcess([], 0, "", "")
-        ghreview.set_status = lambda repo, sha, state, desc, url=None: statuses.append(desc) or True
+        ghreview.api = lambda m, path, body=None, api=api: api.append((m, path)) or subprocess.CompletedProcess([], 0, "", "")
+        ghreview.set_status = lambda repo, sha, state, desc, url=None, statuses=statuses: statuses.append(desc) or True
         ghreview.post_review = lambda repo, n, out, again=False: ("U", "")
         watch.publish_book = lambda home, w: None
         watch.lmreview = fake_lmreview([], write={"cost": 0.1, "findings": [{"severity": sev}]})
@@ -706,6 +707,49 @@ def test_asked_review_reopens_ready() -> None:
             assert "handoff" not in rec and api == [("DELETE", "repos/o/r/issues/7/labels/lmreview-ready")], api
             assert statuses[-1] == "1 blocker/major open" and "back to the AI review loop" in line, (statuses, line)
             assert watch.to_review(w, [pr(7, "8" * 40)]) != []  # the next push is reviewed again
+
+
+def test_ask_once_without_posting() -> None:
+    """With posting off, an ask (comment or label) is still handled once: the next cycle does not review again."""
+    home, w = new_home(post=False)
+    prs = [pr(5, "5" * 40) | {"comments": {"nodes": [comment(50, "/lmreview review")]}},
+           pr(6, "6" * 40) | labeled("bob")]
+    w["reviewed"] = {"5": {"commit": "5" * 40, "ok": True, "at": "2026-11-26T00:00:00Z"},
+                     "6": {"commit": "6" * 40, "ok": True, "at": "2026-11-26T00:00:00Z"}}
+    watch.save(home, w)
+    real = watch.open_prs
+    watch.open_prs = lambda repo: prs
+    calls: list = []
+    watch.lmreview = fake_lmreview(calls, write={"cost": 0.1, "findings": [{"severity": "major"}]})  # no confirm
+    try:
+        watch.cycle(home)
+        watch.cycle(home)
+    finally:
+        watch.open_prs = real
+    assert sorted(c[1] for c in calls if c[0] == "review") == ["5", "6"], calls  # once each, not every cycle
+
+
+def test_late_record_first_review() -> None:
+    """A first review that finished (and may be posted) but was not recorded is recorded, not run again."""
+    home, w = new_home()
+    (home / "reviews").mkdir(exist_ok=True)
+    (home / "reviews" / f"4-{'4' * 8}.json").write_text(json.dumps({"cost": 1.0, "findings": []}))
+    calls: list = []
+    watch.lmreview = fake_lmreview(calls, write={"cost": 1.0, "findings": []})
+    line = watch.review_one(home, w, pr(4, "4" * 40), post=False)
+    assert not calls and "recorded late" in line and w["reviewed"]["4"]["ok"], line
+
+
+def test_failed_run_not_recorded_late() -> None:
+    """A run that wrote its .json and then failed is a failure: the retry runs again."""
+    home, w = new_home()
+    calls: list = []
+    watch.lmreview = fake_lmreview(calls, code=1, write={"cost": 1.0, "findings": []})
+    watch.review_one(home, w, pr(3, "3" * 40), post=False)
+    assert w["reviewed"]["3"]["fails"] == 1
+    watch.lmreview = fake_lmreview(calls, write={"cost": 1.0, "findings": []})
+    line = watch.review_one(home, w, pr(3, "3" * 40), post=False)
+    assert len(calls) == 2 and "recorded late" not in line and w["reviewed"]["3"]["ok"], line
 
 
 if __name__ == "__main__":
