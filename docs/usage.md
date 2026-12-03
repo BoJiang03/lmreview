@@ -170,7 +170,11 @@ merged, retired or rewrote (vet only samples a few of them, once). `lmreview sta
 
 The data (`data/`, not in git; a watched repository's is in its home): `lmreview sync` collects recently
 updated PRs from GitHub into `data/raw/pr/`, recovers force-pushed commits into the clone, and writes
-`data/dataset/{prs,comments,samples}.jsonl` (lmreview/dataset.py).
+`data/dataset/{prs,comments,samples}.jsonl` (lmreview/dataset.py). Each PR's split (train / test / new)
+comes from its creation date (`[dataset] train_before`, `test_before`, `after`); learning uses train only.
+`[dataset] train_prs = [N, ...]` makes the listed PRs train whatever their date, to learn from chosen test
+PRs on purpose (they leave the held-out set). It takes effect at the next `lmreview sync`, which rebuilds
+the samples.
 
 ### Reviewer names
 

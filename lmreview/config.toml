@@ -97,6 +97,9 @@ branch = "dev"               # the repository's main branch (origin/<branch>: "w
 train_before = "2026-09-01"  # created before: train (learned from)
 test_before = "2026-11-01"   # then, before this: test (held out)
 after = "new"                # created on/after test_before: this split ("train" to learn from new PRs, as `watch` homes do)
+# PRs moved to train whatever their date: test PRs learned on purpose (they leave the held-out set).
+# 2026-12-03: TP / KV-geometry / GPU-copy PRs, to review PR 6084 (hetero TP reshard).
+train_prs = [6125, 5222, 4992, 5506]
 
 # Paths. "" = automatic: a checkout uses its data/ dir, an installed copy ~/.cache/lmreview/.
 # The env vars LMREVIEW_REPO / _DATA / _VLLM / _SANDBOX / _STATE win over these.

@@ -135,8 +135,11 @@ def bot_name(lg: str) -> str:
     return lg.removesuffix("[bot]")
 
 
-def split_of(created: str) -> str:
-    """Time-based split by PR creation date (UTC); the dates are [dataset] in config.toml."""
+def split_of(created: str, pr: int | None = None) -> str:
+    """Time-based split by PR creation date (UTC); the dates are [dataset] in config.toml.
+    PRs listed in [dataset] train_prs are train whatever their date (learned from on purpose)."""
+    if pr is not None and pr in (get("dataset", "train_prs") or []):
+        return "train"
     d = created[:10]
     if d < get("dataset", "train_before"):
         return "train"
@@ -224,7 +227,7 @@ def derive(cfg: Config) -> None:
         prs_out.append({
             "pr": n, "title": pr["title"], "author": author, "state": pr["state"],
             "created": pr["createdAt"], "merged": pr["mergedAt"], "closed": pr["closedAt"],
-            "split": split_of(pr["createdAt"]), "head": head, "base": pr["baseRefName"],
+            "split": split_of(pr["createdAt"], n), "head": head, "base": pr["baseRefName"],
             "files": files, "areas": sorted({area_of(p) for p in files}),
             "additions": pr["additions"], "deletions": pr["deletions"],
             "n_commits": pr["commits"]["totalCount"],
