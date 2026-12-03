@@ -14,12 +14,10 @@ repository's reviewers ask for. Point it at a repository: it reviews pull reques
 rules from the team's own review comments, one rulebook per repository. Every rule a review cites links
 to the comments it was learned from.
 
-It runs with your own `gh` login and your own logged-in Claude Code. Two repositories use it today:
-[LMCache/LMCache](https://github.com/LMCache/LMCache) (its rulebook is the one in `lmreview/state/`) and
-[LMCache/LMCache_inprocess](https://github.com/LMCache/LMCache_inprocess) (followed with `lmreview watch`).
-It started with LMCache, so this checkout's defaults
-(`lmreview/config.toml`, `lmreview/state/`) are LMCache's, and any other repository gets its own with
-`lmreview watch add`.
+It runs with your own `gh` login and your own logged-in Claude Code. It started with
+[LMCache/LMCache](https://github.com/LMCache/LMCache), so this checkout's defaults
+(`lmreview/config.toml`, `lmreview/state/`, whose rulebook was learned from LMCache's reviews) are LMCache's,
+and any other repository gets its own with `lmreview watch add`.
 
 ## Quick start
 
