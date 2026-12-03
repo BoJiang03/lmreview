@@ -1,8 +1,8 @@
-# Rulebook v0050
+# Rulebook v0053
 
-81 active entries, 6233 words (when + expect; the reviewer sees these, not why or examples). Generated from book.jsonl; do not edit.
+85 active entries, 6724 words (when + expect; the reviewer sees these, not why or examples). Generated from book.jsonl; do not edit.
 
-## Principle (68)
+## Principle (72)
 
 ### cx05k1-008
 
@@ -83,16 +83,6 @@
 *Why (record only)*: Callers and later readers rely on documented contracts.
 
 <sub>v2 · minor severity · area core-other,distributed,mp,platform · 5 comments from 3 PRs</sub>
-
-### cx07k1-010
-
-**When** A diff adds or keeps a name or label (identifier, file, setting, enum value) that does not say exactly what the thing does or holds: too generic or narrower than its behavior; missing the qualifier the codebase uses to separate concepts sharing a base word; named after a different kind than its type; readable as more than one quantity; a test file named after an entry point; or an existing label of another feature reused for new data.
-
-**Expect** Ask for a rename with a concrete name (its type's name, the unit tested, the codebase's qualified term), renaming companion types consistently. Ask to split a setting mixing trigger and amount, and to add a dedicated label for new data.
-
-*Why (record only)*: Inaccurate names and labels mislead readers and dispatch.
-
-<sub>v2 · minor severity · area ci-build,core-other,docs,gpu-connector,mp,overall,vllm-integration · 14 comments from 11 PRs</sub>
 
 ### cx08k1-003
 
@@ -323,16 +313,6 @@
 *Why (record only)*: Hidden per-call allocations add latency and memory churn, and without a note they are never revisited.
 
 <sub>v2 · nit severity · area core-other · 1 comments from 1 PRs</sub>
-
-### v0027c1-002
-
-**When** A comment or docstring (code, scripts, config) is long for what it annotates: narrating internals, history or rationale, repeating an explanation given elsewhere, or with no clear purpose there.
-
-**Expect** Ask, as a nit, to cut docstrings to caller-facing behavior and delete other narration; a fact readers truly need becomes a short inline NOTE, with proposed wording.
-
-*Why (record only)*: Long narration buries the one fact a reader needs and goes stale; the team repeatedly asks for it to be removed or reduced to one line.
-
-<sub>v2 · nit severity · area ci-build,mp,vllm-integration · 8 comments from 2 PRs</sub>
 
 ### v0031c1-002
 
@@ -684,13 +664,73 @@ This applies to private helpers too.
 
 ### v0050c1-002
 
-**When** A PR's title or description claims a new capability, such as support for a device, platform, engine, mode or backend. The diff delivers only part of what that capability needs, for example by letting it import, start or be selected through stubs, fallbacks or overrides.
+**When** A PR's title or description claims support for a new target, such as a device, platform, engine, mode or backend. For that target, the diff mainly adds stand-ins that let it import, start or be selected: a stub or stand-in runtime object, a fallback when detection fails, a layout or config override, or a guard. It is often verified by a single smoke run.
 
-**Expect** List every component the claimed path needs. For each one, point to what serves it on the new target, either in the diff or in existing code. A stub, a fallback, or another target's implementation does not count. A run on a path that bypasses the component does not count either. If any component is missing, raise a PR-level point. Ask the author either to narrow the title and scope to what is actually delivered, or to implement the missing pieces before merging.
+**Expect** Treat the claim as unproven. List every component the claimed path uses at runtime, such as memory sharing or IPC, server-side context and data transfer. For each one, point to code in the diff or in existing code that implements it for the new target. These do not count: a stub, a fallback, another target's implementation, a run that bypasses the component, or the absence of a visible gap. If any component is missing, raise a PR-level point. Ask the author to narrow the title and scope to what is delivered, or to implement the missing pieces before merging. Before calling a claimed value or step missing, trace the value actually used to its definition. Do not flag one that already computes what the PR claims.
 
-*Why (record only)*: Once merged, a PR's claim becomes the project's support statement. A claim of full support for a target the code only lets start up misleads users and hides the work that remains.
+*Why (record only)*: A title claiming support that stand-ins cannot deliver misleads users and hides unimplemented work. A value under another name may already deliver the claim.
 
-<sub>v1 · major severity · area overall · 1 comments from 1 PRs</sub>
+<sub>v2 · major severity · area overall · 1 comments from 1 PRs</sub>
+
+### v0051c1-001
+
+**When** A diff adds or keeps a name or label (function, identifier, file, setting, enum value) that does not say exactly what the thing does or holds. It may be too generic, narrower than the behavior, or contain a misleading word. It may lack the codebase's qualifier, be named after a different kind than its type, or be readable as two quantities. Other cases: a function not named verb + noun, a test file named after an entry point, or another feature's label reused.
+
+**Expect** Ask for a concrete rename: verb + noun for functions, the type's name, the unit tested, or the codebase's qualified term. Drop misleading words. Rename companion types consistently. Split a setting that mixes trigger and amount, and add a dedicated label for new data.
+
+*Why (record only)*: Imprecise or misleading names make readers and maintainers guess what code does.
+
+<sub>v1 · minor severity · area ci-build,core-other,docs,gpu-connector,mp,overall,vllm-integration · 15 comments from 12 PRs</sub>
+
+### v0051c1-003
+
+**When** A comment or docstring (in code, scripts or config) is long for what it annotates. It narrates internals, history or rationale, repeats an explanation given elsewhere, or has no clear purpose there. This includes a single parameter or field entry that explains behavior beyond what the parameter is.
+
+**Expect** Ask, as a nit, to cut docstrings to caller-facing behavior and delete other narration. Keep each parameter entry to a short definition, and move behavior that readers need into a Note section of the docstring. A fact needed at a call site becomes a short inline NOTE. Propose the wording.
+
+*Why (record only)*: Long narration buries the contract and goes stale.
+
+<sub>v1 · nit severity · area ci-build,mp,vllm-integration · 9 comments from 3 PRs</sub>
+
+### v0051c1-005
+
+**When** A diff adds or keeps a public function, method, class or attribute (no leading underscore) that nothing outside its own module or class uses.
+
+**Expect** Search for users outside the module, including integrations that import it. If none are visible, ask to make it private with a leading underscore so the public interface stays minimal. If usage is unclear, ask the author whether other modules use it.
+
+*Why (record only)*: Every public name is surface that others may come to depend on, and complexity grows fast when interfaces are not kept minimal, especially in AI-maintained code.
+
+<sub>v1 · minor severity · area mp,vllm-integration · 2 comments from 2 PRs</sub>
+
+### v0051c1-006
+
+**When** A client recovers from a peer's or server's restart (reconnect, re-register, reload), and its original setup negotiated or agreed values with that peer, which its components cached. A fresh peer reverts those values to its own configuration.
+
+**Expect** Ask that recovery redo every negotiation step of the initial setup, not only registration. Before re-registering state or marking the connection healthy, recovery must verify that the renegotiated values match the client's cached ones. On a mismatch it must fail or reconfigure, not continue.
+
+*Why (record only)*: A restarted peer silently reverts negotiated state, so re-registering alone leaves both sides running with mismatched parameters.
+
+<sub>v1 · major severity · area vllm-integration · 1 comments from 1 PRs</sub>
+
+### v0052c1-001
+
+**When** A docstring or comment on code that validates, rejects or guards against cases describes those cases by a bad outcome (silently wrong results, corruption, 'would fail', 'rather than fail'). The same sentence does not say that this code raises, returns or blocks for them. Conditional wording ('would', 'the others') does not make it clear. Neither does a Raises section or other text that matches the code.
+
+**Expect** Raise it as its own point. Quote the sentence and ask the reader's question: does this code produce that outcome, or does it raise? Ask for a statement of what the code does for each rejected case: which error it raises, or what it returns, and under which condition. Ask that the bad outcome appear only as the reason ('without this check, ...') or be dropped. Propose the wording.
+
+*Why (record only)*: A reader can take a described failure mode as the function's own behavior and misjudge whether the function fails loudly.
+
+<sub>v2 · minor severity · area vllm-integration · 1 comments from 1 PRs</sub>
+
+### v0052c1-002
+
+**When** A new or edited docstring or comment relies on a term that is neither a codebase identifier nor a standard term, defined only in an aside or not at all. Often it is an everyday word given a special meaning.
+
+**Expect** Check every such term in each touched docstring; flagging one does not cover the others. For each, quote it and ask what it means. Ask to rewrite the text without it, using codebase identifiers or standard terms, or to define it before its first use. Ask for the same fix in sibling docstrings that reuse it.
+
+*Why (record only)*: Ad-hoc jargon makes a docstring unreadable to anyone but its author.
+
+<sub>v1 · minor severity · area mp · 1 comments from 1 PRs</sub>
 
 ## Knowledge (13)
 
@@ -828,7 +868,7 @@ This applies to private helpers too.
 
 <sub>v1 · major severity · area cli,distributed,docs,mp,vllm-integration · 7 comments from 5 PRs</sub>
 
-## Retired (76)
+## Retired (78)
 
 - cx05k1-002: regrouped
 - cx05k1-004: regrouped
@@ -837,6 +877,7 @@ This applies to private helpers too.
 - cx06k1-001: regrouped
 - cx06k1-002: regrouped
 - cx06k1-004: regrouped
+- cx07k1-010: regrouped
 - cx08k1-001: regrouped
 - cx08k1-002: regrouped
 - cx11k1-001: regrouped
@@ -899,6 +940,7 @@ This applies to private helpers too.
 - v0026c1-010: dedicated enum or format value for a new kind of data
 - v0026c1-013: merge redundant overlapping CI or end-to-end test variants
 - v0027c1-001: Keep vendor/engine specifics out of the generic layer, in code and in its text
+- v0027c1-002: Cut wordy or unclear comments and docstrings to the contract or a one-line NOTE
 - v0031c1-003: deferred work must stay bound to the registration it captured
 - v0032c1-001: deferred work re-resolving a reusable key: bind to the captured entry, fail directly, test re-registration on every path
 - v0035c1-001: reuse existing stdlib/LMCache code instead of re-implementing it
