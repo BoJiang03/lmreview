@@ -250,3 +250,4 @@
 {"time": "2026-12-03T23:49:39+00:00", "step": "distill", "name": "v0054c1", "parent": 53, "comments": 14, "not_rulable": 1, "summary": "rules/v0054c1.jsonl: 170 entries ({'principle': 147, 'knowledge': 23}) from 14 comments ({'learnable': 13, 'not_issue': 1}), $2.95"}
 {"time": "2026-12-03T23:55:17+00:00", "step": "promote", "version": 54, "parent": 53, "by": "vet", "from": "v0054c1"}
 {"time": "2026-12-03T23:55:17+00:00", "step": "vet", "name": "v0054c1", "verdict": "PARTLY KEPT", "cost": 6.95, "version": 54, "resolved": 12, "failed": 0, "needs_human": 1}
+{"time": "2026-12-04T00:31:18+00:00", "step": "retain", "reviewer": "p9d739cd4+v0054@medium-ro", "cost": 19.91, "retained": 13, "requeued": 1, "unretained": 0, "needs_human": 0, "unknown": 0, "by_tier": {"major+": "0/0", "minor": "6/7", "nit": "7/7", "none": "0/0"}}
