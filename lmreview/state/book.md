@@ -1,8 +1,8 @@
-# Rulebook v0053
+# Rulebook v0054
 
-85 active entries, 6724 words (when + expect; the reviewer sees these, not why or examples). Generated from book.jsonl; do not edit.
+90 active entries, 7183 words (when + expect; the reviewer sees these, not why or examples). Generated from book.jsonl; do not edit.
 
-## Principle (72)
+## Principle (77)
 
 ### cx05k1-008
 
@@ -542,16 +542,6 @@ This applies to private helpers too.
 
 <sub>v1 · minor severity · area overall · 1 comments from 1 PRs</sub>
 
-### v0041c1-001
-
-**When** A diff removes or replaces a call or other use of a function, method, class or setting defined elsewhere, possibly outside the diff, so it may have no remaining user.
-
-**Expect** Search for remaining users. Unless another is visible, raise it as its own point: name the definition, ask the author to check for other callers and, if none remain, delete it in the same PR along with code only it serves. Ask even without proof that it was the last caller.
-
-*Why (record only)*: A fix that drops the last call silently leaves dead code behind that must still be maintained and reasoned about, unless someone asks about the callee that is no longer called.
-
-<sub>v1 · minor severity · area distributed · 1 comments from 1 PRs</sub>
-
 ### v0043c1-002
 
 **When** A change adds, or adds a safeguard to, one pending or in-flight container whose entries are removed elsewhere (another thread, a callback, an error path). Other containers in the same component, possibly untouched by the diff, are filled and drained the same way.
@@ -581,16 +571,6 @@ This applies to private helpers too.
 *Why (record only)*: No-op edits add review noise, blame churn and merge conflicts.
 
 <sub>v1 · nit severity · area vllm-integration · 1 comments from 1 PRs</sub>
-
-### v0045c1-004
-
-**When** A new or extended message, protocol or request payload carries several fields as a positional list or tuple of primitive types whose meaning depends on order.
-
-**Expect** Ask to define a dataclass (or equivalent named-field type) with typed fields for the payload, and to send and handle that instead of an ordered list.
-
-*Why (record only)*: Positional primitive payloads break silently when fields are reordered or added, and they are unreadable at call sites.
-
-<sub>v1 · minor severity · area mp · 1 comments from 1 PRs</sub>
 
 ### v0045c1-006
 
@@ -732,6 +712,76 @@ This applies to private helpers too.
 
 <sub>v1 · minor severity · area mp · 1 comments from 1 PRs</sub>
 
+### v0054c1-001
+
+**When** A diff names a value that exists at more than one scope (cluster-wide vs per-node or local), on more than one side of an interface, or in more than one unit, and the name does not say which. The name may be bare, or may use a vague contrast such as 'actual', 'sub' or 'logical'/'physical'.
+
+**Expect** Raise each such name as its own point, even when other naming points are raised, and ask which one it is. Ask to rename it with an explicit qualifier for its scope, owning side or counted unit. Apply it consistently to its counterparts and to what callees expect. Deferring the rename to a follow-up is acceptable.
+
+*Why (record only)*: Values that look alike but differ in scope or side get mixed up silently, for example a per-node value passed where a global one is expected.
+
+<sub>v1 · minor severity · area core-other,kernels,vllm-integration · 4 comments from 3 PRs</sub>
+
+### v0054c1-002
+
+**When** A new or extended payload, record or table holds several fields whose meaning depends on order or column position. Examples are a message payload given as a list or tuple of primitive types, and table or macro rows of unlabeled booleans or numbers.
+
+**Expect** Ask for named fields. For a payload, ask for a dataclass or equivalent typed named-field type, sent and handled instead of an ordered list. For a table, ask for a separate definition per entry with a short comment on what it is for, and for its facts written as an explicit list set by field name.
+
+*Why (record only)*: Position-dependent encodings are unreadable and break silently when a field is added or reordered.
+
+<sub>v1 · minor severity · area kernels,mp · 2 comments from 2 PRs</sub>
+
+### v0054c1-003
+
+**When** A diff removes or replaces a use of a function, method, class or setting defined elsewhere, possibly outside the diff. Or it adds or keeps a family of similar definitions, such as predicates, accessors or bindings. Either way, some definitions may have no user.
+
+**Expect** Search for users of each one. Unless a user is visible, raise it as its own point and name the definitions. Ask the author to check for callers and to delete those with none, along with code only they serve, in the same PR. For a large family, a follow-up is acceptable. Ask even without proof that a definition is unused.
+
+*Why (record only)*: Unused definitions are API surface that must be kept working and that misleads readers about what is supported.
+
+<sub>v1 · minor severity · area distributed,overall · 2 comments from 2 PRs</sub>
+
+### v0054c1-004
+
+**When** A class, type, module, file or message is named after one platform or device, but it serves, or is meant to serve, other platforms too. Or what defines it is a role, such as where the work runs or how data moves, rather than the platform.
+
+**Expect** Raise each such name as its own point, even when the name matches the current mechanism or other vendor-wording points are raised. Ask to rename it after its role, or after the full set of platforms it serves. Ask to rename companion types, messages and files consistently.
+
+*Why (record only)*: A platform name misleads as soon as another device reuses the component, and it hides what the component actually does.
+
+<sub>v1 · minor severity · area mp · 3 comments from 1 PRs</sub>
+
+### v0054c1-005
+
+**When** Code introduces several terse local or loop-carried state variables that together track an in-progress operation, such as a pending run, batch, window or segment. A reader cannot tell from the names what each one holds.
+
+**Expect** Ask, as a nit, for a short comment at their declaration defining each variable. It should say what the variable holds, in which unit, and which item, segment or resource it refers to. Alternatively, ask for names that say this.
+
+*Why (record only)*: Accumulator state in coalescing loops is hard to follow unless each variable's meaning is stated.
+
+<sub>v1 · nit severity · area kernels · 1 comments from 1 PRs</sub>
+
+### v0054c1-006
+
+**When** Code exposes, re-exports, imports or constructs one variant's concrete implementation, such as one device's, backend's or engine's class. An existing factory or dispatcher already selects among the variants.
+
+**Expect** Ask to expose or call that factory instead and to drop the direct reference to the variant. Variant selection then stays in one place, and callers need not know which variant is active.
+
+*Why (record only)*: Exposing one variant beside a factory creates a second dispatch path that callers must keep in sync, and it bypasses the factory for new variants.
+
+<sub>v1 · nit severity · area platform · 1 comments from 1 PRs</sub>
+
+### v0054c1-007
+
+**When** A C++ struct or class adds or keeps data members of built-in type, such as bool, integer, enum or raw pointer, without default member initializers.
+
+**Expect** Ask to give every such member a default value (e.g. `bool is_mla = false;`), so that no construction path leaves a member uninitialized.
+
+*Why (record only)*: Reading an uninitialized built-in member is undefined behavior, and what it holds varies by compiler and construction path.
+
+<sub>v1 · minor severity · area kernels · 1 comments from 1 PRs</sub>
+
 ## Knowledge (13)
 
 ### v0011c1-003
@@ -868,7 +918,7 @@ This applies to private helpers too.
 
 <sub>v1 · major severity · area cli,distributed,docs,mp,vllm-integration · 7 comments from 5 PRs</sub>
 
-## Retired (78)
+## Retired (80)
 
 - cx05k1-002: regrouped
 - cx05k1-004: regrouped
@@ -946,5 +996,7 @@ This applies to private helpers too.
 - v0035c1-001: reuse existing stdlib/LMCache code instead of re-implementing it
 - v0038c1-006: AMD/HIP CI result on the exact head for HIP-built code
 - v0040c1-002: CI evidence for changed paths that only a specific lane, or no lane, exercises
+- v0041c1-001: removing a call or use may orphan its definition; ask to check and delete it
 - v0045c1-001: specialization leaking into shared code
+- v0045c1-004: positional primitive payloads
 - v0046c1-001: Reuse the existing structure for a new variant instead of adding a parallel per-variant one

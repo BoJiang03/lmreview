@@ -1,0 +1,35 @@
+{
+ "version": 54,
+ "parent": 53,
+ "date": "2026-12-03T23:55:17+00:00",
+ "settings": {
+  "review": {
+   "effort": "medium",
+   "rulecheck_stage_words": 6000,
+   "dedupe_model": "claude-sonnet-5-5",
+   "rulecheck_effort": "medium"
+  },
+  "judge": {
+   "effort": "high",
+   "second_opinion": true
+  },
+  "annotate": {
+   "effort": "high"
+  },
+  "distill": {
+   "effort": "high",
+   "consolidate_drafts": 3,
+   "min_signal_prs": 2,
+   "specificity": true,
+   "max_requeues": 2
+  },
+  "vet": {
+   "side_per_entry": 2,
+   "reps": 1
+  }
+ },
+ "by": "vet",
+ "from": "v0054c1",
+ "verdict": "PARTLY KEPT",
+ "report": "reports/vet_v0054c1.md"
+}
