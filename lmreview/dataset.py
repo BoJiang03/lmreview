@@ -26,6 +26,30 @@ from .config import Config, get
 from .github import REPO_NAME, REPO_OWNER
 
 BATCH = 40  # commits per git fetch
+# Manual comments (<state>/manual_comments.jsonl): review points a human raised outside GitHub (a Q&A review,
+# a review of one's own PR), learned like any other gold. Their ids start here, far above GitHub's.
+MANUAL_ID_BASE = 10**12
+MANUAL_FIELDS = ("id", "pr", "commit", "path", "line", "author", "created", "body")
+
+
+def manual_comments() -> list[dict]:
+    """The state's manual comments, checked.
+
+    Each row: id (>= MANUAL_ID_BASE), pr, commit (full sha), path, line (RIGHT side of that commit), author
+    (who raised it), created (ISO time), body; optional line_lo, diff_hunk, note (where it came from).
+
+    Raises:
+        ValueError: If a row lacks a field or has an id below MANUAL_ID_BASE or a short commit.
+    """
+    from .state import STATE
+    p = STATE / "manual_comments.jsonl"
+    rows = [json.loads(l) for l in p.open() if l.strip()] if p.exists() else []
+    for r in rows:
+        if miss := [k for k in MANUAL_FIELDS if not r.get(k)]:
+            raise ValueError(f"{p}: comment {r.get('id')} lacks {miss}")
+        if int(r["id"]) < MANUAL_ID_BASE or len(r["commit"]) != 40:
+            raise ValueError(f"{p}: comment {r['id']} needs an id >= {MANUAL_ID_BASE} and a full commit sha")
+    return rows
 
 
 def have(repo: pathlib.Path, oid: str) -> bool:
@@ -48,7 +72,7 @@ def wanted(raw: pathlib.Path) -> set[str]:
                 for k in ("commit", "originalCommit"):
                     if c.get(k):
                         oids.add(c[k]["oid"])
-    return oids
+    return oids | {m["commit"] for m in manual_comments()}
 
 
 def fetch_commits(cfg: Config) -> None:
@@ -291,6 +315,23 @@ def derive(cfg: Config) -> None:
                 "url": f"{PR_URL}/{n}#issuecomment-{c['databaseId']}",
             })
 
+    heads = {r["pr"]: r["head"] for r in prs_out}
+    for m in manual_comments():
+        n, lo, hi = int(m["pr"]), int(m.get("line_lo") or m["line"]), int(m["line"])
+        if n not in heads:
+            raise ValueError(f"manual comment {m['id']}: PR {n} is not in {RAW}")
+        addressed, why = lines_changed(cfg.repo, m["commit"], heads[n], m["path"], lo, hi)
+        cm_out.append({
+            "pr": n, "id": int(m["id"]), "kind": "inline", "source": "manual", "author": m["author"],
+            "is_bot": False, "bot": None, "is_pr_author": False,  # raised as a reviewer, even on one's own PR
+            "created": m["created"], "path": m["path"], "area": area_of(m["path"]), "side": "RIGHT",
+            "line_lo": lo, "line_hi": hi, "commit": m["commit"], "is_first_review_commit": False,
+            "body": m["body"], "diff_hunk": m.get("diff_hunk") or "", "review_state": "COMMENTED",
+            "thread_resolved": False, "thread_outdated": False, "n_replies": 0, "pr_author_replied": False,
+            "replies": [], "addressed": addressed, "addressed_reason": why, "note": m.get("note") or "",
+            "url": f"{PR_URL}/{n}/files/{m['commit']}#manual-{m['id']}",
+        })
+
     (OUT / "prs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in prs_out))
     (OUT / "comments.jsonl").write_text("".join(json.dumps(r) + "\n" for r in cm_out))
     missing = sorted({c["commit"] for c in cm_out
@@ -322,7 +363,8 @@ def build_samples(cfg: Config) -> None:
             continue
         if c["kind"] == "inline" or (c["kind"] == "review_body" and len(c["body"].strip()) >= MIN_BODY):
             raw = raws.get(c["pr"]) or raws.setdefault(c["pr"], json.loads((RAW / f"{c['pr']}.json").read_text()))
-            seen = commit_at(raw, c["created"], c["commit"], repo)
+            # A manual comment names the commit it is about; GitHub's review commit needs no correcting there.
+            seen = c["commit"] if c.get("source") == "manual" else commit_at(raw, c["created"], c["commit"], repo)
             if seen is None:
                 lost += 1
                 continue

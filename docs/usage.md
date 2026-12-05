@@ -176,6 +176,14 @@ comes from its creation date (`[dataset] train_before`, `test_before`, `after`);
 PRs on purpose (they leave the held-out set). It takes effect at the next `lmreview sync`, which rebuilds
 the samples.
 
+A point a human raised outside GitHub (a Q&A review, a review of one's own PR, which GitHub gold leaves out as
+the author's) is added as a manual comment, one JSON row in `<state>/manual_comments.jsonl`: `id` (from
+10^12 up), `pr`, `commit` (full sha of the code it is about), `path`, `line` (and `line_lo`), `author`,
+`created`, `body` written as the reviewer would say it, and optionally `diff_hunk` and `note` (where it came
+from). The next `lmreview sync` makes it gold of that commit, and `round` learns from it like any comment: a
+rule is never written into the book by hand, so it still has to pass vet and retain, and it links back to the
+comment. The PR must be train (`train_prs` if its date is not).
+
 ### Reviewer names
 
 `<prompt>[+<book>][@<effort>][-rc|-ro]`, e.g. `pdba46ca9+v0032@medium-rc`. The prompt id hashes the
@@ -211,6 +219,7 @@ cap in effect). They stop starting new LLM calls once they reach it, and `0` pri
 | `lmreview book init BOOK.jsonl [--note T]` | Start the state from a rulebook file as v0001 (an empty file: no entries). |
 | `lmreview book prune [--apply]` | Free. Entries whose findings are mostly judged invalid on samples they were not written from (no test-split samples; `[prune]` bars) are listed; `--apply` retires them as a new version. |
 | `lmreview book rollback vN` / `book discard` | Make vN the book in use again as a new version / drop the candidate. |
+| `lmreview book requeue ID[:K] ... --why T` | Put needs_human / not_rulable points back to to_distill with fresh attempts, when what spoiled their attempts is fixed; the reason stays on the row and in log.jsonl (free). |
 
 - `vet` promotes what works and drops or reverts the rest. A failed comment keeps its attempt (book,
   entries, why), and the next `distill` is told to write it differently. Its report goes to
