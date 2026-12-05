@@ -338,9 +338,11 @@ def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
         """The rule-check agent: a verdict on every rule that applies, so a long rulebook cannot crowd rules
         out. It reads the diff and discussion without tools, on a long book after a picking stage
         (rule_stage). The whole book is its system prompt, the same text for every PR, so every call after
-        the first reads it from the prompt cache; the PR's context and the rule ids to check follow."""
+        the first reads it from the prompt cache; the PR's context and the rule ids to check follow. A diff too
+        large for the prompt is left in the workspace and the check gets read-only tools (rulecheck_context)."""
         t = part_path(version, "rulecheck").read_text()
-        ctx = rulecheck_context(wt)
+        ctx, big = rulecheck_context(wt)
+        rtools = TOOLS if big else ""
         rce = str(prompt_params(version)["rulecheck_effort"])  # its own effort, part of the prompt id
         rsys = book_system(load_rules(rules), rule_why(version))
 
@@ -348,7 +350,7 @@ def run_reviewer(wt: pathlib.Path, raw: dict, reviewer: str = DEFAULT_REVIEWER,
             check, pick = rule_stage(version, rules_, ctx, raw, rce, rsys)
             ids = [x["id"] for x in check]
             p = t.format(rule_ids=", ".join(ids), context=ctx, **pr_meta(raw))
-            r = _parsed(llm.run(p, rce, cwd=str(wt), tools="", system=rsys), rulecheck=True, checked=ids,
+            r = _parsed(llm.run(p, rce, cwd=str(wt), tools=rtools, system=rsys), rulecheck=True, checked=ids,
                         rule_sev=rule_severities(check))
             if pick:  # rules left out in stage 1 get a verdict too: not applicable
                 left = [x["id"] for x in rules_ if x not in check]
@@ -531,26 +533,61 @@ def book_system(rules: list[dict], why: bool) -> str:
     return BOOK_HEAD + "\n".join(rule_lines(act, why)) + "\n"
 
 
-def rulecheck_context(wt: pathlib.Path) -> str:
-    """What the tool-less rule check reads: the PR's diff, the review discussion so far, and where the
-    names the diff defines or its docs mention are defined and used in the repository (symbol_context).
+# The rule check reads the whole diff and discussion in its prompt, without tools. Past these sizes (chars) the
+# prompt is too long and the rule check fails (silently in -rc, where the main review still runs): seen 2026-12-05
+# on a 3.7 MB diff from a stale base. Such a diff stays in the workspace and the check reads it with read-only
+# tools; cutting files instead would hide what some rules ask about (tests, docs). Every other rule check reads
+# exactly what it read before, so its runs and the prompt id are unchanged.
+DIFF_CHARS, HISTORY_CHARS = 240_000, 40_000
+BIG_DIFF = ("This PR's diff is too large to include here. Unlike what is said above, you have read-only tools "
+            "(Read, Grep, Glob) in a copy of the repository at this PR's commit, where PR.diff is the full diff. "
+            "For each rule to check, find the changed code it concerns: grep PR.diff for the paths and names "
+            "involved and read those hunks, or read the changed files. Every changed file, with its added and "
+            "removed lines:")
+
+
+def diff_files(diff: str) -> list[tuple[str, int, int]]:
+    """(path, added lines, removed lines) of every file in a `git diff` text, in diff order."""
+    out: list[tuple[str, int, int]] = []
+    for line in diff.splitlines():
+        if line.startswith("diff --git "):
+            out.append((line.rsplit(" b/", 1)[-1], 0, 0))
+        elif out and line[:1] in "+-" and not line.startswith(("+++ ", "--- ")):
+            p, a, d = out[-1]
+            out[-1] = (p, a + (line[0] == "+"), d + (line[0] == "-"))
+    return out
+
+
+def rulecheck_context(wt: pathlib.Path) -> tuple[str, bool]:
+    """What the rule check reads: the PR's diff, the review discussion so far, and where the names the diff
+    defines or its docs mention are defined and used in the repository (symbol_context). A diff over
+    DIFF_CHARS is replaced by its file list and a note that it is in PR.diff, to read with tools.
 
     Args:
         wt: the sample's workspace (PR.diff, PR_HISTORY.md, the source tree at the commit).
 
     Returns:
-        The prompt text, as markdown sections.
+        (the prompt text as markdown sections, whether the check needs tools to read the diff).
     """
     diff = (wt / "PR.diff").read_text(errors="replace")
-    parts = ["# PR.diff\n```diff\n" + diff + "\n```"]
+    big = len(diff) > DIFF_CHARS
+    if big:
+        fs = diff_files(diff)
+        parts = [f"# PR.diff ({len(fs)} files, {len(diff)} chars)\n{BIG_DIFF}\n```\n"
+                 + "\n".join(f"{p} +{a} -{d}" for p, a, d in fs) + "\n```"]
+    else:
+        parts = ["# PR.diff\n```diff\n" + diff + "\n```"]
     h = wt / "PR_HISTORY.md"
     if h.exists():
-        parts.append("# PR_HISTORY.md (the review discussion so far)\n" + h.read_text(errors="replace"))
+        hist = h.read_text(errors="replace")
+        if len(hist) > HISTORY_CHARS:  # the latest discussion matters most
+            hist = "(earlier discussion cut to fit)\n" + hist[-HISTORY_CHARS:]
+        parts.append("# PR_HISTORY.md (the review discussion so far)\n" + hist)
     sym = symbol_context(wt, diff)
     if sym:
         parts.append("# SYMBOLS (grep of the repository at this commit: where names from the diff and its docs are "
                      "defined and used; may be incomplete)\n```\n" + sym + "\n```")
-    return "\n\n".join(parts)
+    return "\n\n".join(parts), big
 
 
 def rule_stage(version: str, use: list[dict], ctx: str, raw: dict, effort: str,
