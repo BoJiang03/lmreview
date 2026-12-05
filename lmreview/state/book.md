@@ -1,8 +1,8 @@
-# Rulebook v0054
+# Rulebook v0056
 
-90 active entries, 7183 words (when + expect; the reviewer sees these, not why or examples). Generated from book.jsonl; do not edit.
+93 active entries, 7499 words (when + expect; the reviewer sees these, not why or examples). Generated from book.jsonl; do not edit.
 
-## Principle (77)
+## Principle (79)
 
 ### cx05k1-008
 
@@ -386,22 +386,6 @@
 
 <sub>v1 · minor severity · area docs · 1 comments from 1 PRs</sub>
 
-### v0033c1-009
-
-**When** A function takes or returns tensors, structured values, or strings or enums with a fixed set of valid values, and its docstring describes them only in prose.
-
-**Expect** Ask the docstring to state, for each argument and the return value:
-- the concrete type;
-- the shape, with named dimensions;
-- the allowed string or enum values;
-- which format or enum value is returned.
-
-This applies to private helpers too.
-
-*Why (record only)*: Callers of shape-manipulating code cannot infer shape and value contracts from prose about the algorithm.
-
-<sub>v1 · minor severity · area gpu-connector · 2 comments from 1 PRs</sub>
-
 ### v0034c1-003
 
 **When** A change edits shared test data (a fixture or config file several tests load) for one mode or variant, or changes the externally visible value of a field or output (normalized, defaulted, reformatted, removed). Existing tests, possibly outside the diff, load that data or assert the old value.
@@ -509,16 +493,6 @@ This applies to private helpers too.
 **Expect** Ask for a test where a fake dependency fails after accepting part of the batch. The test must assert that all state returns to its pre-call value, including in-process bookkeeping (maps, counters, locks, allocations), not only the backing writes.
 
 *Why (record only)*: Partial completion is the case that exercises rollback. A failure before the batch begins tests nothing.
-
-<sub>v1 · major severity · area overall · 1 comments from 1 PRs</sub>
-
-### v0038c1-005
-
-**When** A fix adds a step that must accompany a shared operation (release, teardown, reclaim) at several call sites, as a separate call callers must remember, or as a rule stated in a docstring, although every affected path already goes through one shared routine.
-
-**Expect** Ask to perform the step once inside that shared routine and to remove the per-site calls and the caller obligation. If a constraint prevents that, ask for a single helper in one place with the constraint stated there.
-
-*Why (record only)*: A fix in the common path is smaller, covers every caller, and cannot be forgotten at a new call site.
 
 <sub>v1 · major severity · area overall · 1 comments from 1 PRs</sub>
 
@@ -782,7 +756,54 @@ This applies to private helpers too.
 
 <sub>v1 · minor severity · area kernels · 1 comments from 1 PRs</sub>
 
-## Knowledge (13)
+### v0055c1-001
+
+**When** Callers of a shared routine or accessor family do part of its job. This can be a step that must accompany every call (release, reclaim, teardown), added at several call sites or stated as a caller obligation. It can also be preparation of the input at the call site that depends on what selects the case (format, mode, index).
+
+**Expect** Ask to move that work inside the routine or routines. Callers should pass the raw input plus whatever selects the case. Ask to remove the per-site code and the caller obligation. If a constraint prevents this, ask for a single helper in one place, with the constraint stated there.
+
+*Why (record only)*: Work done at call sites breaks the routine's encapsulation, and callers can forget or duplicate it.
+
+<sub>v1 · major severity · area core-other,overall · 2 comments from 2 PRs</sub>
+
+### v0055c1-002
+
+**When** A docstring or comment describes how behavior differs across several cases (formats, modes, variants, input kinds) as consecutive run-on sentences in one paragraph.
+
+**Expect** Ask, as a nit, to put each case on its own line or bullet, starting with the case's name, so each case's behavior can be read on its own.
+
+*Why (record only)*: Dense multi-case paragraphs hide where one case ends and the next begins, which makes it hard to find and check one case.
+
+<sub>v1 · nit severity · area gpu-connector · 1 comments from 1 PRs</sub>
+
+### v0055c1-004
+
+**When** A function takes, returns or re-views tensors, structured values, or strings or enums with a fixed set of valid values, and its docstring describes them, or the transformation between input and output, in prose.
+
+**Expect** Ask the docstring to state, for each argument and for the return value:
+- the concrete type;
+- the shape, with named dimensions;
+- the stride, where the function relies on or changes the memory layout;
+- the allowed string or enum values;
+- which format or enum value is returned.
+
+Ask to replace the prose narration with these statements. This applies to private helpers too.
+
+*Why (record only)*: Inputs and outputs stated directly can be checked, and the text is shorter than narration the reader has to simulate.
+
+<sub>v1 · minor severity · area gpu-connector,vllm-integration · 3 comments from 1 PRs</sub>
+
+### v0055c1-005
+
+**When** A diff adds to, edits or reworks a family of many similar small definitions that follow a shared naming pattern, such as boolean predicates, accessors, per-variant facts or properties, or the language bindings that expose them.
+
+**Expect** Raise one PR-level point about the whole family, including members that existed before the PR. Ask the author to check how many members are actually used, counting both native and Python callers outside the defining file, and to remove or stop exposing the ones that are not. A follow-up is acceptable. Raise it even when every member looks plausibly useful. A point about a few individual new fields or members does not replace this audit.
+
+*Why (record only)*: Large helper families accumulate dead API surface that nobody prunes one member at a time.
+
+<sub>v1 · minor severity · area overall · 1 comments from 1 PRs</sub>
+
+## Knowledge (14)
 
 ### v0011c1-003
 
@@ -918,7 +939,17 @@ This applies to private helpers too.
 
 <sub>v1 · major severity · area cli,distributed,docs,mp,vllm-integration · 7 comments from 5 PRs</sub>
 
-## Retired (80)
+### v0056c1-001
+
+**When** Code determines, detects, validates or explains (in an error message or doc) which KV cache layout the engine uses. This includes code that already reads vLLM's resolved layout, its env var or its layout getter.
+
+**Expect** vLLM resolves the layout in this order: attention-backend requirement, then VLLM_KV_CACHE_LAYOUT, then the KV connector's declared preference (get_required_kvcache_layout), then the default. Raise as its own point, even when the resolved value is read. Ask that layout logic, fallbacks and messages also check the connector's declared preference. Messages must not name only the env var as the way to select the layout.
+
+*Why (record only)*: Skipping the connector's declared preference can make LMCache's inferred layout, or the guidance it gives users, differ from the layout vLLM actually allocates.
+
+<sub>v1 · minor severity · area vllm-integration · 1 comments from 1 PRs</sub>
+
+## Retired (82)
 
 - cx05k1-002: regrouped
 - cx05k1-004: regrouped
@@ -993,7 +1024,9 @@ This applies to private helpers too.
 - v0027c1-002: Cut wordy or unclear comments and docstrings to the contract or a one-line NOTE
 - v0031c1-003: deferred work must stay bound to the registration it captured
 - v0032c1-001: deferred work re-resolving a reusable key: bind to the captured entry, fail directly, test re-registration on every path
+- v0033c1-009: concrete argument and return shapes and values in docstrings
 - v0035c1-001: reuse existing stdlib/LMCache code instead of re-implementing it
+- v0038c1-005: perform a required step once in the shared path, not at call sites
 - v0038c1-006: AMD/HIP CI result on the exact head for HIP-built code
 - v0040c1-002: CI evidence for changed paths that only a specific lane, or no lane, exercises
 - v0041c1-001: removing a call or use may orphan its definition; ask to check and delete it
