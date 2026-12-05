@@ -94,6 +94,37 @@ def requeue_parked(max_cost: float = 0.5, cfg: Config | None = None) -> set[int]
     return {rows[c]["pr"] for c in back}
 
 
+def requeue(comments: list[str], why: str) -> list[str]:
+    """Put parked points (needs_human / not_rulable) back to to_distill by hand, with a fresh MAX_TRIES budget,
+    when their attempts were spoiled by something since fixed (e.g. the reviewer could not read the PR).
+
+    Args:
+        comments: point keys as in the ledger ("<comment id>" or "<comment id>:<k>"); a bare comment id also
+            takes every parked point of that comment.
+        why: why they are retried, kept on the row and in log.jsonl.
+
+    Returns:
+        The point keys requeued.
+
+    Raises:
+        ValueError: If `why` is empty, or a key matches no parked point.
+    """
+    if not why.strip():
+        raise ValueError("say why the points are retried (--why)")
+    with lock():
+        rows = ledger()
+        parked = {str(k): k for k, r in rows.items() if r["status"] in ("needs_human", "not_rulable")}
+        hit = lambda c: [k for s, k in parked.items() if c in (s, s.split(":")[0])]  # noqa: E731
+        if missing := [c for c in comments if not hit(c)]:
+            raise ValueError(f"no needs_human / not_rulable point for {missing}")
+        keys = list(dict.fromkeys(k for c in comments for k in hit(c)))
+        for k in keys:
+            _requeue(rows[k], why)
+        save_ledger(rows)
+        log("requeue", comments=[str(k) for k in keys], why=why, by="hand")
+    return [str(k) for k in keys]
+
+
 def _requeue(r: dict, why: str) -> None:
     """Put a parked ledger row back to to_distill, with a fresh MAX_TRIES budget."""
     r.update(status="to_distill", requeues=r.get("requeues", 0) + 1, requeued_at=len(r.get("tries") or []),

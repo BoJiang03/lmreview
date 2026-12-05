@@ -199,6 +199,10 @@ def main(argv: list[str] | None = None) -> None:
     bk.add_parser("rollback", help="make an earlier version the book in use, as a new version").add_argument(
         "version", help="e.g. v0001")
     bk.add_parser("discard", help="drop the candidate without vetting it")
+    rq = bk.add_parser("requeue", help="put needs_human / not_rulable points back to to_distill with fresh attempts, "
+                                       "when what spoiled their attempts is fixed (free; the next round learns them)")
+    rq.add_argument("comments", nargs="+", help="point keys: <comment id> (all its parked points) or <comment id>:<k>")
+    rq.add_argument("--why", required=True, help="why they are retried; kept on the row and in log.jsonl")
 
     a = ap.parse_args(argv)
     name = a.step if a.cmd == "book" else a.cmd
@@ -295,6 +299,9 @@ def book(a: argparse.Namespace) -> str:
         return f"book in use: {state.vname(state.init(a.book, a.note, a.seeded_from))}"
     if a.step == "rollback":
         return f"book in use: {state.vname(state.rollback(int(a.version.lstrip('v'))))}"
+    if a.step == "requeue":
+        keys = learn.requeue(a.comments, a.why)
+        return f"requeued {len(keys)} points to to_distill: {', '.join(keys)}"
     return state.discard()
 
 if __name__ == "__main__":
