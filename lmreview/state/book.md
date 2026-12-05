@@ -1,8 +1,8 @@
-# Rulebook v0058
+# Rulebook v0060
 
-97 active entries, 7811 words (when + expect; the reviewer sees these, not why or examples). Generated from book.jsonl; do not edit.
+99 active entries, 8179 words (when + expect; the reviewer sees these, not why or examples). Generated from book.jsonl; do not edit.
 
-## Principle (82)
+## Principle (84)
 
 ### cx05k1-008
 
@@ -795,23 +795,23 @@ Ask to replace the prose narration with these statements. This applies to privat
 
 ### v0057c2-001
 
-**When** A change relies on code to handle inputs it was not tested with: an existing component given a new kind of input, or new code that transforms data of every supported format, layout or variant.
+**When** A change relies on code to handle inputs it was not tested with. One case is an existing component given a new kind of input. The other is new code that converts, slices or reassembles data whose layout differs across the supported formats or variants, even when its tests cover many configurations of the code itself.
 
-**Expect** Ask for a test feeding exactly each such case. For new transforming code, cover every currently supported variant through the full path, across the configurations it converts between. The test must assert the data comes back intact and fail if a case is unsupported.
+**Expect** Raise it as its own point. Ask for a test that feeds exactly each such case. For converting code, list every currently supported data format and ask for an end-to-end test parametrized over all of them. The test runs each format through the full path, across the configurations it converts between, and asserts the data comes back intact. A format the code must not accept needs a test showing it is rejected with an error. Breadth over the code's own parameters with one format does not count, and neither do upstream exclusions.
 
-*Why (record only)*: Untested input cases and formats are where silent corruption hides; only a round trip over each case shows they are handled.
+*Why (record only)*: Layout-dependent code silently corrupts the formats its tests never ran.
 
-<sub>v1 · major severity · area mp,overall · 2 comments from 2 PRs</sub>
+<sub>v2 · major severity · area mp,overall · 2 comments from 2 PRs</sub>
 
 ### v0058c3-002
 
-**When** A PR bundles changes that could each land and be reverted on their own: independent fixes, features or optimizations, or logic unrelated to the PR's stated topic.
+**When** A PR contains a part that could land and be reverted on its own. This may be an independent fix, feature or optimization, or logic unrelated to the stated topic. It may also be a supporting change the main change motivates, such as a fallback, a workaround for a limit the main change runs into, or a prerequisite fix, especially one that takes a noticeable share of the diff.
 
-**Expect** Raise a PR-level point naming each independent part, and ask to move each into its own PR. When the PR claims a performance gain, also ask for measurements of each part alone, with the others disabled, showing which part produces the gain.
+**Expect** Raise a PR-level point naming each separable part and its rough share of the diff. Ask to move each part into its own PR, landed first if the main change depends on it. That the main change needs the part, or that someone asked for it, is a reason to land it first, not to keep it bundled. When the PR claims a performance gain, ask for measurements of each part alone, with the others disabled.
 
-*Why (record only)*: Focused PRs are easier to review, land and revert, and per-part measurements make a gain attributable to its cause.
+*Why (record only)*: Focused PRs are easier to review, land and revert. A bundled supporting part hides the main change.
 
-<sub>v1 · major severity · area distributed,overall · 3 comments from 3 PRs</sub>
+<sub>v2 · major severity · area distributed,overall · 3 comments from 3 PRs</sub>
 
 ### v0058c3-005
 
@@ -832,6 +832,26 @@ Ask to replace the prose narration with these statements. This applies to privat
 *Why (record only)*: Tests that cannot tell the change from its reversal or alternatives do not protect it.
 
 <sub>v1 · major severity · area mp · 2 comments from 1 PRs</sub>
+
+### v0060c1-001
+
+**When** Code slices, indexes or reinterprets stored data by offsets computed from an assumed layout property, such as equal-width units laid out back to back, an innermost axis, or contiguity. Not every supported or foreseeable format has that property, and the registration or slicing code does not check it.
+
+**Expect** Raise it as its own point, separate from points about which producer or topology made the data. Ask what guarantees the property, and name the formats that break it. Ask to refuse those formats where data is registered, or to document the assumption and fail loudly at the slicing site. An exclusion keyed on something else counts only if it is shown to exclude every breaking format.
+
+*Why (record only)*: Offset math applied to a layout it does not fit returns wrong data with no error.
+
+<sub>v1 · major severity · area mp · 1 comments from 1 PRs</sub>
+
+### v0060c1-002
+
+**When** New code converts, slices, reshards or reassembles stored data between configurations, such as different parallel sizes or shard counts. The data's layout differs across the formats the system supports.
+
+**Expect** Raise it as its own point. Name every currently supported data format. Ask for one end-to-end test parametrized over all of them, running the full write -> transform -> read path across configuration pairs. The test asserts a bit-exact round trip, or that a format the code cannot handle is refused with an error. Coverage of the code's own parameters or internal descriptors with one format does not count, and neither does arguing that a format is excluded upstream.
+
+*Why (record only)*: Transform math that is right for one format silently corrupts the others. Only a per-format round trip catches this.
+
+<sub>v1 · major severity · area mp · 1 comments from 1 PRs</sub>
 
 ## Knowledge (15)
 

@@ -283,3 +283,13 @@
 {"time": "2026-12-05T06:41:36+00:00", "step": "retain", "reviewer": "p9d739cd4+v0058@medium-ro", "cost": 10.49, "retained": 6, "requeued": 1, "unretained": 0, "needs_human": 0, "unknown": 0, "by_tier": {"major+": "4/4", "minor": "1/2", "nit": "1/1", "none": "0/0"}}
 {"time": "2026-12-05T06:45:07+00:00", "step": "distill", "name": "v0059c1", "parent": 58, "comments": 3, "not_rulable": 0, "summary": "rules/v0059c1.jsonl: 182 entries ({'principle': 157, 'knowledge': 25}) from 3 comments ({'learnable': 3}), $1.82"}
 {"time": "2026-12-05T06:49:34+00:00", "step": "discard", "name": "v0059c1"}
+{"time": "2026-12-05T10:02:32+00:00", "step": "requeue", "comments": ["1000000000001:1", "1000000000001:2"], "why": "its attempts ran a rule check that saw a 3.7 MB diff from a stale base, then a cut diff; now it reads the diff with tools", "by": "hand"}
+{"time": "2026-12-05T10:02:32+00:00", "step": "judge", "reviewer": "p9d739cd4+v0058@medium-rc", "runs": 0, "cost": 0.0, "covered": 0, "to_distill": 0, "resolved": 0, "no_gt": 0, "cited_helpful": 0, "cited_harmful": 0}
+{"time": "2026-12-05T10:07:46+00:00", "step": "distill", "name": "v0059c2", "parent": 58, "comments": 5, "not_rulable": 0, "summary": "rules/v0059c2.jsonl: 184 entries ({'principle': 159, 'knowledge': 25}) from 5 comments ({'learnable': 5}), $2.33"}
+{"time": "2026-12-05T10:17:29+00:00", "step": "promote", "version": 59, "parent": 58, "by": "vet", "from": "v0059c2"}
+{"time": "2026-12-05T10:17:29+00:00", "step": "vet", "name": "v0059c2", "verdict": "PARTLY KEPT", "cost": 9.78, "version": 59, "resolved": 1, "failed": 3, "needs_human": 1}
+{"time": "2026-12-05T10:30:56+00:00", "step": "retain", "reviewer": "p9d739cd4+v0059@medium-ro", "cost": 5.93, "retained": 0, "requeued": 1, "unretained": 0, "needs_human": 0, "unknown": 0, "by_tier": {"major+": "0/1", "minor": "0/0", "nit": "0/0", "none": "0/0"}}
+{"time": "2026-12-05T10:34:48+00:00", "step": "distill", "name": "v0060c1", "parent": 59, "comments": 4, "not_rulable": 0, "summary": "rules/v0060c1.jsonl: 183 entries ({'principle': 158, 'knowledge': 25}) from 4 comments ({'learnable': 4}), $1.84"}
+{"time": "2026-12-05T10:44:29+00:00", "step": "promote", "version": 60, "parent": 59, "by": "vet", "from": "v0060c1"}
+{"time": "2026-12-05T10:44:29+00:00", "step": "vet", "name": "v0060c1", "verdict": "PARTLY KEPT", "cost": 6.68, "version": 60, "resolved": 3, "failed": 0, "needs_human": 1}
+{"time": "2026-12-05T10:59:30+00:00", "step": "retain", "reviewer": "p9d739cd4+v0060@medium-ro", "cost": 7.99, "retained": 3, "requeued": 0, "unretained": 0, "needs_human": 0, "unknown": 0, "by_tier": {"major+": "2/2", "minor": "1/1", "nit": "0/0", "none": "0/0"}}
