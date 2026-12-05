@@ -99,7 +99,9 @@ test_before = "2026-11-01"   # then, before this: test (held out)
 after = "new"                # created on/after test_before: this split ("train" to learn from new PRs, as `watch` homes do)
 # PRs moved to train whatever their date: test PRs learned on purpose (they leave the held-out set).
 # 2026-12-03: TP / KV-geometry / GPU-copy PRs, to review PR 6084 (hetero TP reshard).
-train_prs = [6125, 5222, 4992, 5506]
+# 2026-12-05: 6084 itself, for its manual comment (state/manual_comments.jsonl).
+# 2026-12-05: requests to split independent changes into their own PRs (6475, 6687, 6701, 6705).
+train_prs = [6125, 5222, 4992, 5506, 6084, 6475, 6687, 6701, 6705]
 
 # Paths. "" = automatic: a checkout uses its data/ dir, an installed copy ~/.cache/lmreview/.
 # The env vars LMREVIEW_REPO / _DATA / _VLLM / _SANDBOX / _STATE win over these.

@@ -1,8 +1,8 @@
-# Rulebook v0056
+# Rulebook v0058
 
-93 active entries, 7499 words (when + expect; the reviewer sees these, not why or examples). Generated from book.jsonl; do not edit.
+97 active entries, 7811 words (when + expect; the reviewer sees these, not why or examples). Generated from book.jsonl; do not edit.
 
-## Principle (79)
+## Principle (82)
 
 ### cx05k1-008
 
@@ -466,16 +466,6 @@
 
 <sub>v1 · minor severity · area mp · 1 comments from 1 PRs</sub>
 
-### v0036c2-003
-
-**When** A change starts relying on an existing component to handle a kind of input it was not previously exercised or tested with.
-
-**Expect** Ask for a unit test of that component with exactly that input case. The test must assert that the component handles the case correctly, for example that data round-trips intact, and must fail if the component does not support it.
-
-*Why (record only)*: The change's correctness depends on an unverified assumption about another component. If the assumption is wrong, the failure is silent and far from the code the diff touches.
-
-<sub>v1 · major severity · area overall · 1 comments from 1 PRs</sub>
-
 ### v0038c1-003
 
 **When** A test gates, skips or reroutes cases on device, platform or capability in a way that does not match what the implementation under test itself requires. One case is gating on what another implementation supports. The other is an ad-hoc or generic condition where the implementation needs a specific device.
@@ -803,7 +793,47 @@ Ask to replace the prose narration with these statements. This applies to privat
 
 <sub>v1 · minor severity · area overall · 1 comments from 1 PRs</sub>
 
-## Knowledge (14)
+### v0057c2-001
+
+**When** A change relies on code to handle inputs it was not tested with: an existing component given a new kind of input, or new code that transforms data of every supported format, layout or variant.
+
+**Expect** Ask for a test feeding exactly each such case. For new transforming code, cover every currently supported variant through the full path, across the configurations it converts between. The test must assert the data comes back intact and fail if a case is unsupported.
+
+*Why (record only)*: Untested input cases and formats are where silent corruption hides; only a round trip over each case shows they are handled.
+
+<sub>v1 · major severity · area mp,overall · 2 comments from 2 PRs</sub>
+
+### v0058c3-002
+
+**When** A PR bundles changes that could each land and be reverted on their own: independent fixes, features or optimizations, or logic unrelated to the PR's stated topic.
+
+**Expect** Raise a PR-level point naming each independent part, and ask to move each into its own PR. When the PR claims a performance gain, also ask for measurements of each part alone, with the others disabled, showing which part produces the gain.
+
+*Why (record only)*: Focused PRs are easier to review, land and revert, and per-part measurements make a gain attributable to its cause.
+
+<sub>v1 · major severity · area distributed,overall · 3 comments from 3 PRs</sub>
+
+### v0058c3-005
+
+**When** A change enables a performance feature by default, or justifies it with benchmarks, measured only in an emulated, compatibility or fallback mode rather than the real hardware or production path the default will run on.
+
+**Expect** Ask for a benchmark run in the real production mode before the feature is on by default, and to keep it off by default until that run exists.
+
+*Why (record only)*: Compatibility modes have different bottlenecks than the real data path, so their gains may not carry over.
+
+<sub>v1 · major severity · area overall · 1 comments from 1 PRs</sub>
+
+### v0058c3-006
+
+**When** A change fixes or replaces a rule or condition, and its tests would still pass under a plausible wrong version: the old rule, an alternative rule, or the change dropped at a real call site or in another mode. Typical causes: degenerate inputs on which the alternatives agree, and tests that call a helper directly instead of the real entry paths.
+
+**Expect** Name each surviving wrong version. Ask for inputs on which the intended rule and each alternative give different results, and for a test through every real path the change touches (each caller and mode), so that reverting any single part fails a test.
+
+*Why (record only)*: Tests that cannot tell the change from its reversal or alternatives do not protect it.
+
+<sub>v1 · major severity · area mp · 2 comments from 1 PRs</sub>
+
+## Knowledge (15)
 
 ### v0011c1-003
 
@@ -949,7 +979,17 @@ Ask to replace the prose narration with these statements. This applies to privat
 
 <sub>v1 · minor severity · area vllm-integration · 1 comments from 1 PRs</sub>
 
-## Retired (82)
+### v0058c3-004
+
+**When** A diff adds `from __future__ import annotations` to a Python module, new or existing.
+
+**Expect** LMCache convention is to quote forward references (e.g. `-> "Foo"`) instead of enabling postponed annotations. Ask (nit) to remove the import and quote the forward references that need it. Raise it for every module in the PR that adds the import, not only the first.
+
+*Why (record only)*: Keeps annotation style and runtime annotation behavior consistent across the codebase.
+
+<sub>v1 · nit severity · area vllm-integration · 1 comments from 1 PRs</sub>
+
+## Retired (83)
 
 - cx05k1-002: regrouped
 - cx05k1-004: regrouped
@@ -1026,6 +1066,7 @@ Ask to replace the prose narration with these statements. This applies to privat
 - v0032c1-001: deferred work re-resolving a reusable key: bind to the captured entry, fail directly, test re-registration on every path
 - v0033c1-009: concrete argument and return shapes and values in docstrings
 - v0035c1-001: reuse existing stdlib/LMCache code instead of re-implementing it
+- v0036c2-003: test that an existing component supports the input case a change now relies on
 - v0038c1-005: perform a required step once in the shared path, not at call sites
 - v0038c1-006: AMD/HIP CI result on the exact head for HIP-built code
 - v0040c1-002: CI evidence for changed paths that only a specific lane, or no lane, exercises

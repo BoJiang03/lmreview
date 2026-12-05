@@ -261,3 +261,25 @@
 {"time": "2026-12-05T00:05:50+00:00", "step": "promote", "version": 56, "parent": 55, "by": "vet", "from": "v0056c1"}
 {"time": "2026-12-05T00:05:50+00:00", "step": "vet", "name": "v0056c1", "verdict": "ALL KEPT", "cost": 0.49, "version": 56, "resolved": 1, "failed": 0, "needs_human": 0}
 {"time": "2026-12-05T00:10:36+00:00", "step": "retain", "reviewer": "p9d739cd4+v0056@medium-ro", "cost": 1.66, "retained": 1, "requeued": 0, "unretained": 0, "needs_human": 0, "unknown": 0, "by_tier": {"major+": "0/0", "minor": "1/1", "nit": "0/0", "none": "0/0"}}
+{"time": "2026-12-05T04:47:07+00:00", "step": "judge", "reviewer": "p9d739cd4+v0056@medium-rc", "runs": 1, "cost": 0.45, "covered": 0, "to_distill": 2, "resolved": 0, "no_gt": 0, "cited_helpful": 0, "cited_harmful": 0}
+{"time": "2026-12-05T04:53:41+00:00", "step": "confirm", "reviewer": "p9d739cd4+v0056@medium-rc", "misses": 2, "flaky": 2, "unconfirmed": 0, "by_chance": 0, "cost": 3.05}
+{"time": "2026-12-05T04:55:50+00:00", "step": "distill", "name": "v0057c1", "parent": 56, "comments": 2, "not_rulable": 0, "summary": "rules/v0057c1.jsonl: 177 entries ({'principle': 153, 'knowledge': 24}) from 2 comments ({'learnable': 2}), $1.46"}
+{"time": "2026-12-05T04:56:18+00:00", "step": "vet", "name": "v0057c1", "verdict": "INCOMPLETE", "cost": 0.22}
+{"time": "2026-12-05T05:05:30+00:00", "step": "discard", "name": "v0057c1"}
+{"time": "2026-12-05T05:12:31+00:00", "step": "judge", "reviewer": "p9d739cd4+v0056@medium-rc", "runs": 1, "cost": 1.28, "covered": 0, "to_distill": 0, "resolved": 0, "no_gt": 0, "cited_helpful": 8, "cited_harmful": 10}
+{"time": "2026-12-05T05:15:12+00:00", "step": "distill", "name": "v0057c2", "parent": 56, "comments": 2, "not_rulable": 0, "summary": "rules/v0057c2.jsonl: 177 entries ({'principle': 153, 'knowledge': 24}) from 2 comments ({'learnable': 2}), $1.73"}
+{"time": "2026-12-05T05:17:36+00:00", "step": "promote", "version": 57, "parent": 56, "by": "vet", "from": "v0057c2"}
+{"time": "2026-12-05T05:17:36+00:00", "step": "vet", "name": "v0057c2", "verdict": "PARTLY KEPT", "cost": 1.6, "version": 57, "resolved": 1, "failed": 1, "needs_human": 0}
+{"time": "2026-12-05T05:28:58+00:00", "step": "retain", "reviewer": "p9d739cd4+v0057@medium-ro", "cost": 6.37, "retained": 0, "requeued": 1, "unretained": 0, "needs_human": 0, "unknown": 0, "by_tier": {"major+": "0/1", "minor": "0/0", "nit": "0/0", "none": "0/0"}}
+{"time": "2026-12-05T05:31:03+00:00", "step": "distill", "name": "v0058c1", "parent": 57, "comments": 2, "not_rulable": 0, "summary": "rules/v0058c1.jsonl: 177 entries ({'principle': 153, 'knowledge': 24}) from 2 comments ({'learnable': 2}), $1.36"}
+{"time": "2026-12-05T05:32:25+00:00", "step": "vet", "name": "v0058c1", "verdict": "NONE KEPT", "cost": 1.27, "version": 57, "resolved": 0, "failed": 2, "needs_human": 0}
+{"time": "2026-12-05T05:36:04+00:00", "step": "distill", "name": "v0058c2", "parent": 57, "comments": 2, "not_rulable": 0, "summary": "rules/v0058c2.jsonl: 178 entries ({'principle': 154, 'knowledge': 24}) from 2 comments ({'learnable': 2}), $2.24"}
+{"time": "2026-12-05T05:42:35+00:00", "step": "vet", "name": "v0058c2", "verdict": "NONE KEPT", "cost": 4.45, "version": 57, "resolved": 0, "failed": 1, "needs_human": 1}
+{"time": "2026-12-05T05:54:13+00:00", "step": "judge", "reviewer": "p9d739cd4+v0057@medium-rc", "runs": 5, "cost": 2.52, "covered": 12, "to_distill": 9, "resolved": 0, "no_gt": 0, "cited_helpful": 52, "cited_harmful": 1}
+{"time": "2026-12-05T06:05:44+00:00", "step": "confirm", "reviewer": "p9d739cd4+v0057@medium-rc", "misses": 9, "flaky": 0, "unconfirmed": 0, "by_chance": 1, "cost": 11.11}
+{"time": "2026-12-05T06:12:31+00:00", "step": "distill", "name": "v0058c3", "parent": 57, "comments": 11, "not_rulable": 1, "summary": "rules/v0058c3.jsonl: 183 entries ({'principle': 158, 'knowledge': 25}) from 11 comments ({'learnable': 10, 'context': 1}), $3.07"}
+{"time": "2026-12-05T06:26:12+00:00", "step": "promote", "version": 58, "parent": 57, "by": "vet", "from": "v0058c3"}
+{"time": "2026-12-05T06:26:12+00:00", "step": "vet", "name": "v0058c3", "verdict": "PARTLY KEPT", "cost": 13.42, "version": 58, "resolved": 7, "failed": 2, "needs_human": 1}
+{"time": "2026-12-05T06:41:36+00:00", "step": "retain", "reviewer": "p9d739cd4+v0058@medium-ro", "cost": 10.49, "retained": 6, "requeued": 1, "unretained": 0, "needs_human": 0, "unknown": 0, "by_tier": {"major+": "4/4", "minor": "1/2", "nit": "1/1", "none": "0/0"}}
+{"time": "2026-12-05T06:45:07+00:00", "step": "distill", "name": "v0059c1", "parent": 58, "comments": 3, "not_rulable": 0, "summary": "rules/v0059c1.jsonl: 182 entries ({'principle': 157, 'knowledge': 25}) from 3 comments ({'learnable': 3}), $1.82"}
+{"time": "2026-12-05T06:49:34+00:00", "step": "discard", "name": "v0059c1"}
