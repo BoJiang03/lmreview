@@ -61,9 +61,12 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("sync", help="update the dataset from GitHub (free)").add_argument(
         "--since", help="ISO date/time; default: last sync")
 
-    r = sub.add_parser("review", help="review one PR now (paid)")
-    r.add_argument("pr", help="PR number, or its link (https://github.com/OWNER/NAME/pull/N): review it as it is "
-                   "now (local output only)")
+    r = sub.add_parser("review", help="review one PR, or a local branch with --local, now (paid)")
+    r.add_argument("pr", nargs="?", help="PR number, or its link (https://github.com/OWNER/NAME/pull/N): review it "
+                   "as it is now (local output only); omit with --local")
+    r.add_argument("--local", nargs="?", const=".", metavar="PATH", help="review a local branch that has no PR: "
+                   "--commit (default HEAD) of the git checkout PATH (default: the current directory) against --base "
+                   "(a ref or sha there; default: where it forked from the base branch)")
     r.add_argument("--repo", help="OWNER/NAME of the PR (default: the link's, else this state's repository); a "
                    "repository other than this state's must have been added with `lmreview watch add`")
     r.add_argument("--commit", help="with a PR: review this commit instead of the head")
@@ -252,13 +255,22 @@ def main(argv: list[str] | None = None) -> None:
         from .sync import sync
         print(sync(a.since))
     elif a.cmd == "review":
-        a.pr = _review_target(a, argv)
         from .reviewer import review_pr, to_markdown
-        prior = None
-        if a.prior:
-            from .followup import load_prior
-            prior = load_prior(a.prior)
-        out = review_pr(a.pr, a.commit, a.reviewer, deep=a.deep, prior=prior, base=a.base)
+        if a.local is not None:
+            if a.pr or a.prior:
+                sys.exit("--local reviews a branch without a PR: give no PR number and no --prior")
+            from .reviewer import review_local
+            out = review_local(a.local, a.commit or "HEAD", a.reviewer, deep=a.deep,
+                               base=None if a.base in ("auto", "branch") else a.base)
+        else:
+            if not a.pr:
+                sys.exit("give a PR number or link, or --local for a branch without a PR")
+            a.pr = _review_target(a, argv)
+            prior = None
+            if a.prior:
+                from .followup import load_prior
+                prior = load_prior(a.prior)
+            out = review_pr(a.pr, a.commit, a.reviewer, deep=a.deep, prior=prior, base=a.base)
         md = to_markdown(out)
         if a.out and out["findings"] is not None:
             import pathlib
@@ -266,7 +278,8 @@ def main(argv: list[str] | None = None) -> None:
             pathlib.Path(a.out + ".json").write_text(json.dumps(out, indent=1))
             pathlib.Path(a.out + ".md").write_text(md)
             for name, inline in ((".ghreview.json", True), (".ghreview-flat.json", False)):  # flat: if GitHub refuses inline
-                pathlib.Path(a.out + name).write_text(json.dumps(github_review(out, inline), indent=1))
+                if out.get("pr"):  # a local branch has no PR to post on
+                    pathlib.Path(a.out + name).write_text(json.dumps(github_review(out, inline), indent=1))
         print(json.dumps(out, indent=1) if a.format == "json" else md)
         if out["findings"] is None:
             sys.exit(1)

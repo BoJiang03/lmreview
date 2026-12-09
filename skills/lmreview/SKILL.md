@@ -71,6 +71,11 @@ LMR review <PR number or link> [--commit <sha>] --format json > <scratch>/lmrevi
 - Use `--format md` if the user just wants the report, `--deep N` for N independent main reviews (costs
   about N times more), and `--prior REVIEW.json` for a follow-up of an earlier head. Do not pass
   `--reviewer` unless asked.
+- A PR stacked on another open PR of its author is reviewed only on its own layer by default; the
+  review's first lines name the base. `--base branch` reviews the whole diff, `--base N|SHA` from there.
+- A branch with no PR yet: `LMR review --local [PATH] [--commit REF] [--base REF]` (PATH: a checkout of
+  this repository, default the current directory; base: default where it forked from the base branch).
+  The commit messages stand in for the description.
 - Report from the JSON: **blocker** and **major** findings in full (location, problem, suggested fix);
   **minor** and **nit** as one line each at the end; never drop any. If asked, check a finding against the
   code at the reviewed commit before the user acts on it.

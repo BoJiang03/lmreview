@@ -51,7 +51,15 @@ lmreview review 5876 --commit 1a2b3c4                     # this checkout's repo
 lmreview review 5876 --format json > r.json
 lmreview review 5876 --deep 5                             # deep review: up to 5 main reviews, merged
 lmreview review 7311 --base 6084                          # only the changes since PR 6084's head
+lmreview review --local ~/src/LMCache-feat                # a local branch with no PR, its HEAD
+lmreview review --local . --commit HEAD~1 --base HEAD~3   # two local commits
 ```
+
+- **A branch with no PR** (`--local [PATH]`, default the current directory, a checkout of this state's
+  repository): reviews `--commit` (default HEAD) against `--base` (a ref or sha of that checkout; default
+  where it forked from the base branch on GitHub now). Its commits are pushed into lmreview's clone under
+  `refs/lmreview-local/`; nothing goes to GitHub. The commit messages stand in for the PR description, and
+  there is no discussion and no prompt-injection screen. `--out` writes no GitHub payload.
 
 - **Stacked PRs.** GitHub cannot base a fork's PR on another fork branch, so a PR stacked on another one has the
   main branch as its base, and its diff holds every layer below it. By default (`--base auto`) a PR whose

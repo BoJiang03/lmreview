@@ -261,6 +261,45 @@ def resolve_base(cfg: Config, raw: dict, commit: str, spec: str = "auto") -> tup
     return sha, {**kind, "auto": False, "note": ""}
 
 
+LOCAL_HISTORY = "(no discussion: a local branch, not a pull request yet)\n"
+
+
+@contextlib.contextmanager
+def local_workspace(cfg: Config, src: pathlib.Path, commit: str = "HEAD", base: str | None = None,
+                    context: tuple[str, ...] = ()) -> Iterator[tuple[pathlib.Path, str, str, dict]]:
+    """Workspace for reviewing a local branch that has no PR: `commit` of the git checkout `src` against
+    `base` (a ref or sha of `src`; default: where it forked from the base branch, [dataset] branch, as on
+    GitHub now). Its commits are pushed into cfg.repo under refs/lmreview-local/ (the clone cannot fetch
+    an unadvertised sha from a local repository).
+
+    Yields:
+        (path, commit sha, base sha, a PR-like dict: number 0, title and description from the commits).
+
+    Raises:
+        ValueError: If `base` is not an ancestor of `commit`.
+    """
+    ensure_clone(cfg, "repo")
+    sha = git(src, "rev-parse", "--verify", f"{commit}^{{commit}}").strip()
+    base_sha = git(src, "rev-parse", "--verify", f"{base}^{{commit}}").strip() if base else None
+    branch = get("dataset", "branch")
+    with git_lock(cfg.repo):
+        git(cfg.repo, "fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
+        refs = [f"+{sha}:refs/lmreview-local/head"] + ([f"+{base_sha}:refs/lmreview-local/base"] if base_sha else [])
+        git(src, "push", "-q", "--no-verify", str(cfg.repo.resolve()), *refs)
+    if base_sha is None:
+        base_sha = git(cfg.repo, "merge-base", f"origin/{branch}", sha).strip()
+    elif not is_ancestor(cfg.repo, base_sha, sha):
+        raise ValueError(f"base {base} ({base_sha[:10]}) is not an ancestor of {commit} ({sha[:10]})")
+    log = git(cfg.repo, "log", "--reverse", "--format=%s%n%n%b", f"{base_sha}..{sha}").strip()
+    name = git(src, "rev-parse", "--abbrev-ref", "HEAD").strip() if commit == "HEAD" else commit
+    subjects = git(cfg.repo, "log", "--reverse", "--format=%s", f"{base_sha}..{sha}").splitlines()
+    raw = {"number": 0, "title": f"local branch {name}" + (f": {subjects[-1]}" if subjects else ""),
+           "body": "The commits of this branch (no PR yet):\n\n" + log, "author": None, "baseRefName": branch}
+    with build(cfg, f"local-{sha[:8]}-{uuid.uuid4().hex[:6]}", sha, base_sha, LOCAL_HISTORY, context,
+               base_tip=git(cfg.repo, "rev-parse", f"origin/{branch}").strip()) as wt:
+        yield wt, sha, base_sha, raw
+
+
 @contextlib.contextmanager
 def live_workspace(cfg: Config, raw: dict, commit: str | None = None, context: tuple[str, ...] = (),
                    base_spec: str = "auto") -> Iterator[tuple[pathlib.Path, str, str, dict]]:

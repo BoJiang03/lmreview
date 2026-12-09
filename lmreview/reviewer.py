@@ -711,6 +711,29 @@ def review_pr(pr: int, commit: str | None = None, reviewer: str = DEFAULT_REVIEW
             "rules_seed": book_seed(), **out}
 
 
+def review_local(src: str | pathlib.Path = ".", commit: str = "HEAD", reviewer: str = DEFAULT_REVIEWER,
+                 cfg: Config | None = None, deep: int = 1, base: str | None = None) -> dict:
+    """Review a local branch that has no PR yet: `commit` of the git checkout `src` against `base` (default:
+    where it forked from the base branch). Read-only, local output only. The commit messages stand in for the
+    PR description; there is no discussion, and no prompt-injection screen (the author is the one asking).
+
+    Returns:
+        run_reviewer's dict plus "pr" (None), "local" ({"path", "commit"}), "title", "commit", "base",
+        "base_from".
+    """
+    from .workspace import local_workspace
+    cfg = cfg or Config()
+    src = pathlib.Path(src).resolve()
+    with local_workspace(cfg, src, commit, base, reviewer_context(reviewer)) as (wt, c, b, raw):
+        out = run_reviewer(wt, raw, reviewer, deep=deep)
+    from .state import book_label, book_seed
+    return {"pr": None, "local": {"path": str(src), "commit": commit}, "title": raw["title"], "commit": c,
+            "base": b, "base_from": {"kind": "commit" if base else "branch", "auto": False, "note": ""},
+            "repo": f"{github.REPO_OWNER}/{github.REPO_NAME}",
+            "rules_label": book_label(parse_reviewer((out.get("reviewer") or reviewer).split("#")[0])[1]),
+            "rules_seed": book_seed(), **out}
+
+
 def screen(wt: pathlib.Path, raw: dict, cfg: Config, base: str, c: str, out: dict) -> dict:
     """The prompt-injection screen of the PR (poison.py): the pattern scan always; the model check when the
     scan hit or the review has no blocker/major (a clean review is the one that could hand the PR on).
@@ -746,7 +769,8 @@ def github_review(r: dict, inline: bool = True, cfg: Config | None = None) -> di
 
 def to_markdown(r: dict) -> str:
     """Render a review: blocker/major in full, minor/nit folded; each item shows scope and places."""
-    head = [f"# AI review of #{r['pr']}: {r.get('title', '')}", "",
+    what = f"#{r['pr']}: {r.get('title', '')}" if r.get("pr") else r.get("title", "")
+    head = [f"# AI review of {what}", "",
             f"commit `{r['commit'][:10]}` vs base `{r['base'][:10]}` · reviewer "
             f"{r.get('reviewer') or str(r.get('version')) + '@' + str(r.get('effort'))}"
             + (f" · rules: {r['rules_label']}" if r.get("rules_label") else "")
