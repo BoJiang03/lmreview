@@ -216,6 +216,8 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
     body = [AI_MARK, "## AI review", "",
             f"Commit `{commit[:10]}`, checked against the team rules of " + (f"[**{label}**]({book_url})" if book_url
                                                                          else f"**{label}**") + ".", ""]
+    if layer := base_text(r):
+        body += [layer, ""]
     from .followup import progress_lines
     from .handoff import suspect
     why = suspect(r)
@@ -250,6 +252,21 @@ def build(r: dict, fs: list[Finding], diff: str, rules: dict[str, dict], repo: s
                "can comment `/lmreview review` (or `/lmreview deep`) to ask for one now.</sub>"]
     return {"commit_id": commit, "event": "COMMENT", "body": "\n".join(body), "comments": comments,
             "file_comments": on_file, "refs": {f.id: f.title for f in fs}}
+
+
+def base_text(r: dict) -> str:
+    """One line on what a review covered when it is not the whole diff against the base branch (a stacked PR's
+    own layer), or why a stacked-PR check fell back to the whole diff; "" otherwise."""
+    bf, base = r.get("base_from") or {}, str(r.get("base") or "")[:10]
+    how = " (found automatically: it is stacked on that PR)" if bf.get("auto") else ""
+    if bf.get("kind") == "pr":
+        return (f"Only this PR's own layer is reviewed: the changes since the head `{base}` of #{bf['pr']}{how}. "
+                "The layers below it are reviewed on their own PRs.")
+    if bf.get("kind") == "commit":
+        return f"Only the changes since commit `{base}` are reviewed."
+    if bf.get("note"):
+        return f"The whole diff against the base branch is reviewed: {bf['note']}."
+    return ""
 
 
 def file_for(f: Finding, lines: dict) -> str | None:

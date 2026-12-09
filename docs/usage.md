@@ -50,7 +50,17 @@ lmreview review 123 --repo OWNER/NAME                     # the same
 lmreview review 5876 --commit 1a2b3c4                     # this checkout's repository, a specific commit
 lmreview review 5876 --format json > r.json
 lmreview review 5876 --deep 5                             # deep review: up to 5 main reviews, merged
+lmreview review 7311 --base 6084                          # only the changes since PR 6084's head
 ```
+
+- **Stacked PRs.** GitHub cannot base a fork's PR on another fork branch, so a PR stacked on another one has the
+  main branch as its base, and its diff holds every layer below it. By default (`--base auto`) a PR whose
+  author has another open PR whose head is below it (and not on the base branch) is reviewed only on its own
+  layer: the changes since the nearest such PR's head. The review says so in its first lines; when several
+  such PRs are not in one line, it reviews the whole diff and says why. `--base branch` reviews the whole diff
+  against the base branch; `--base N` or `--base SHA` reviews the changes since PR N's head or that commit,
+  which must be below the reviewed commit. `lmreview watch` uses the default. A parent PR that was already
+  squash-merged is no longer below the child: rebase the child onto the base branch first.
 
 - A review takes 5–15 minutes and costs about $0.70 of Claude usage (median; p90 $1.50), more for large PRs.
 - **Output** is Markdown on stdout:

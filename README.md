@@ -41,7 +41,7 @@ In Claude Code, install the plugin and ask "lmreview <PR link>":
 /plugin install lmreview --marketplace BoJiang03/lmreview
 ```
 
-From a checkout: `bin/lmreview review <PR number or link> [--commit C] [--format md|json]`. A PR of a
+From a checkout: `bin/lmreview review <PR number or link> [--commit C] [--base auto|branch|N|SHA] [--format md|json]`. A PR of a
 repository other than this checkout's own (LMCache/LMCache) runs in that repository's home, so it uses
 that repository's rules; `lmreview watch add` creates the home. See docs/usage.md.
 

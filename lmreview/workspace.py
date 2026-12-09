@@ -168,12 +168,106 @@ def cached_pr(cfg: Config, pr: int, at: str | None = None) -> dict:
     return as_of(raw, at) if at else raw
 
 
-@contextlib.contextmanager
-def live_workspace(cfg: Config, raw: dict, commit: str | None = None,
-                   context: tuple[str, ...] = ()) -> Iterator[tuple[pathlib.Path, str, str]]:
-    """Workspace for reviewing a PR now: its head (or `commit`) vs its base branch, full history.
+def is_ancestor(repo: pathlib.Path, a: str, b: str) -> bool:
+    """True if commit `a` is an ancestor of (or is) commit `b`."""
+    return subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", a, b]).returncode == 0
 
-    Fetches the PR head and base branch into cfg.repo first. Yields (path, commit, base).
+
+def stack_parent(cfg: Config, raw: dict, commit: str) -> tuple[int | None, str, str]:
+    """The open PR that PR `raw` is stacked on: one of its author's open PRs whose head is an ancestor of
+    `commit` and not on the base branch. GitHub cannot base a fork's PR on another fork branch, so a stacked
+    PR's base is the main branch and its diff holds every layer below it.
+
+    Only a clear answer is used: with several such PRs, the nearest one (every other is its ancestor); when
+    they are not in one line, none.
+
+    Args:
+        cfg: the clone (cfg.repo) with the PR head and base branch fetched.
+        raw: the PR (github.fetch_pr).
+        commit: the commit being reviewed.
+
+    Returns:
+        (parent PR number, its head sha, "") or (None, "", why there is none or it is unclear).
+    """
+    from . import github
+    author, base_ref = (raw.get("author") or {}).get("login"), raw["baseRefName"]
+    if not author:
+        return None, "", "the PR has no author"
+    q = f"repo:{github.REPO_OWNER}/{github.REPO_NAME} is:pr is:open author:{author}"
+    nodes = github.gh_graphql(OPEN_PRS_Q, q=q)["search"]["nodes"]
+    heads = {x["number"]: x["headRefOid"] for x in nodes if x and x["number"] != raw["number"]}
+    if not heads:
+        return None, "", ""
+    with git_lock(cfg.repo):
+        subprocess.run(["git", "-C", str(cfg.repo), "fetch", "-q", "origin",
+                        *[f"+refs/pull/{n}/head:refs/remotes/pr/{n}" for n in heads]], capture_output=True)
+    cands = {n: h for n, h in heads.items()
+             if have_object(cfg.repo, h) and is_ancestor(cfg.repo, h, commit)
+             and not is_ancestor(cfg.repo, h, f"origin/{base_ref}")}
+    top = [n for n, h in cands.items() if all(is_ancestor(cfg.repo, o, h) for o in cands.values())]
+    if len(top) == 1:
+        return top[0], cands[top[0]], ""
+    if cands:
+        return None, "", f"open PRs {sorted(cands)} are all below it but not in one line"
+    return None, "", ""
+
+
+OPEN_PRS_Q = """
+query($q: String!) {
+  search(query: $q, type: ISSUE, first: 100) { nodes { ... on PullRequest { number headRefOid } } }
+}"""
+
+
+def have_object(repo: pathlib.Path, oid: str) -> bool:
+    """True if commit `oid` is in the clone."""
+    return subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{oid}^{{commit}}"],
+                          capture_output=True).returncode == 0
+
+
+def resolve_base(cfg: Config, raw: dict, commit: str, spec: str = "auto") -> tuple[str, dict]:
+    """The commit a live review diffs against, and where it comes from.
+
+    Args:
+        cfg: the clone, with the PR head and base branch fetched.
+        raw: the PR.
+        commit: the commit being reviewed.
+        spec: "auto" (the PR it is stacked on, see stack_parent, else the base branch), "branch" (the base
+            branch: where the PR forked from it), a PR number (that PR's head) or a commit.
+
+    Returns:
+        (base sha, {"kind": "branch" | "pr" | "commit", "pr": parent PR (kind pr), "auto": bool, "note": str}).
+
+    Raises:
+        ValueError: If a given PR's head or commit is not an ancestor of `commit`.
+    """
+    base_ref = raw["baseRefName"]
+    branch = git(cfg.repo, "merge-base", f"origin/{base_ref}", commit).strip()
+    if spec == "branch":
+        return branch, {"kind": "branch", "auto": False, "note": ""}
+    if spec == "auto":
+        n, head, why = stack_parent(cfg, raw, commit)
+        if n is None:
+            return branch, {"kind": "branch", "auto": True, "note": why}
+        return head, {"kind": "pr", "pr": n, "auto": True, "note": ""}
+    if spec.isdigit():
+        n = int(spec)
+        with git_lock(cfg.repo):
+            git(cfg.repo, "fetch", "-q", "origin", f"+refs/pull/{n}/head:refs/remotes/pr/{n}")
+        sha, kind = git(cfg.repo, "rev-parse", f"refs/remotes/pr/{n}").strip(), {"kind": "pr", "pr": n}
+    else:
+        sha, kind = git(cfg.repo, "rev-parse", "--verify", f"{spec}^{{commit}}").strip(), {"kind": "commit"}
+    if not is_ancestor(cfg.repo, sha, commit):
+        raise ValueError(f"base {spec} ({sha[:10]}) is not an ancestor of the reviewed commit {commit[:10]}")
+    return sha, {**kind, "auto": False, "note": ""}
+
+
+@contextlib.contextmanager
+def live_workspace(cfg: Config, raw: dict, commit: str | None = None, context: tuple[str, ...] = (),
+                   base_spec: str = "auto") -> Iterator[tuple[pathlib.Path, str, str, dict]]:
+    """Workspace for reviewing a PR now: its head (or `commit`) vs its base (resolve_base: by default the
+    PR it is stacked on, else its base branch), full history.
+
+    Fetches the PR head and base branch into cfg.repo first. Yields (path, commit, base, where base comes from).
     """
     n, base_ref = raw["number"], raw["baseRefName"]
     ensure_clone(cfg, "repo")
@@ -181,10 +275,10 @@ def live_workspace(cfg: Config, raw: dict, commit: str | None = None,
         git(cfg.repo, "fetch", "-q", "origin", f"+refs/pull/{n}/head:refs/remotes/pr/{n}",
             f"+refs/heads/{base_ref}:refs/remotes/origin/{base_ref}")
     commit = commit or raw["headRefOid"]
-    base = git(cfg.repo, "merge-base", f"origin/{base_ref}", commit).strip()
+    base, base_from = resolve_base(cfg, raw, commit, base_spec)
     if "vllm" in context:
         with git_lock(ensure_clone(cfg, "vllm")):
             git(cfg.vllm, "fetch", "-q", "origin", "main")
     with build(cfg, f"live-{n}-{commit[:8]}-{uuid.uuid4().hex[:6]}", commit, base, format_history(raw), context,
                base_tip=git(cfg.repo, "rev-parse", f"origin/{base_ref}").strip()) as wt:
-        yield wt, commit, base
+        yield wt, commit, base, base_from

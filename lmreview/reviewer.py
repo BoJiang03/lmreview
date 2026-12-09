@@ -677,20 +677,22 @@ def _parsed(r: dict, rulecheck: bool = False, checked: list[str] | None = None,
 
 
 def review_pr(pr: int, commit: str | None = None, reviewer: str = DEFAULT_REVIEWER,
-              cfg: Config | None = None, deep: int = 1, prior: dict | None = None) -> dict:
+              cfg: Config | None = None, deep: int = 1, prior: dict | None = None, base: str = "auto") -> dict:
     """Review PR `pr` as it is now (or at `commit`). Read-only: nothing is posted to GitHub.
     `deep` > 1: that many independent main reviews, merged (run_reviewer). `prior`: the PR's last review
     record (an earlier head): the review is a follow-up of it (followup.follow_up, docs/followup-review.md).
+    `base`: what it is reviewed against (workspace.resolve_base): by default only its own layer when it is
+    stacked on another open PR of its author.
 
     Returns:
-        run_reviewer's dict plus "pr", "title", "commit", "base".
+        run_reviewer's dict plus "pr", "title", "commit", "base", "base_from".
     """
     cfg = cfg or Config()
     missing = [t for t in ("claude", "gh", "git") if not shutil.which(t)]
     if missing:
         raise RuntimeError(f"lmreview needs {', '.join(missing)} on PATH (claude: logged in; gh: `gh auth login`)")
     raw = github.fetch_pr(pr)
-    with live_workspace(cfg, raw, commit, reviewer_context(reviewer)) as (wt, c, base):
+    with live_workspace(cfg, raw, commit, reviewer_context(reviewer), base) as (wt, c, base, base_from):
         out = run_reviewer(wt, raw, reviewer, deep=deep)
         if prior and out["findings"] is not None and prior.get("commit"):  # the same head too: a confirmation
             from .followup import follow_up
@@ -703,7 +705,8 @@ def review_pr(pr: int, commit: str | None = None, reviewer: str = DEFAULT_REVIEW
                 out["screen"] = {"hits": [], "check": None, "error": str(e) or type(e).__name__}
             out["cost"] = (out.get("cost") or 0.0) + (out["screen"].get("check") or {}).get("cost", 0.0)
     from .state import book_label, book_seed
-    return {"pr": pr, "title": raw["title"], "commit": c, "base": base, "repo": f"{github.REPO_OWNER}/{github.REPO_NAME}",
+    return {"pr": pr, "title": raw["title"], "commit": c, "base": base, "base_from": base_from,
+            "repo": f"{github.REPO_OWNER}/{github.REPO_NAME}",
             "rules_label": book_label(parse_reviewer((out.get("reviewer") or reviewer).split("#")[0])[1]),
             "rules_seed": book_seed(), **out}
 
@@ -748,6 +751,9 @@ def to_markdown(r: dict) -> str:
             f"{r.get('reviewer') or str(r.get('version')) + '@' + str(r.get('effort'))}"
             + (f" · rules: {r['rules_label']}" if r.get("rules_label") else "")
             + (f" (seeded from {r['rules_seed']})" if r.get("rules_seed") else "") + f" · ${r['cost']:.2f}", ""]
+    from .ghreview import base_text
+    if layer := base_text(r):
+        head += [layer, ""]
     fs = load_findings(r)
     if fs is None:
         return "\n".join(head + [f"Could not parse the reviewer output ({r.get('error')}):", "", r["raw"]])

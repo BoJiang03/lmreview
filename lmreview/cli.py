@@ -67,6 +67,9 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--repo", help="OWNER/NAME of the PR (default: the link's, else this state's repository); a "
                    "repository other than this state's must have been added with `lmreview watch add`")
     r.add_argument("--commit", help="with a PR: review this commit instead of the head")
+    r.add_argument("--base", default="auto", help="what to review against: auto (default: when the PR is stacked on "
+                   "another open PR of its author, only its own layer, since that PR's head; else the base branch), "
+                   "branch (the whole diff against the base branch), a PR number (since that PR's head) or a commit")
     r.add_argument("--format", default="md", choices=["md", "json"])
     r.add_argument("--reviewer", default=DEFAULT_REVIEWER)
     r.add_argument("--out", help="also write the review to OUT.json and OUT.md")
@@ -255,7 +258,7 @@ def main(argv: list[str] | None = None) -> None:
         if a.prior:
             from .followup import load_prior
             prior = load_prior(a.prior)
-        out = review_pr(a.pr, a.commit, a.reviewer, deep=a.deep, prior=prior)
+        out = review_pr(a.pr, a.commit, a.reviewer, deep=a.deep, prior=prior, base=a.base)
         md = to_markdown(out)
         if a.out and out["findings"] is not None:
             import pathlib
